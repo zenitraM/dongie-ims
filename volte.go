@@ -57,9 +57,12 @@ func mmKV(ctx context.Context) map[string]string {
 }
 
 // lteReady: the modem is registered/connected on LTE (VoLTE needs it).
-func lteReady(ctx context.Context) error {
+func lteReady(ctx context.Context, qmiDev string) error {
 	m := mmKV(ctx)
 	st := m["modem.generic.state"]
+	if st == "" {
+		return qmiLTEReady(ctx, qmiDev)
+	}
 	if st != "registered" && st != "connected" && st != "connecting" && st != "disconnecting" {
 		return fmt.Errorf("modem is %q, not on LTE", st)
 	}
@@ -85,12 +88,15 @@ func qmiValue(out, label string) string {
 // (4 hex) + E-UTRAN cell ID (7 hex). Format as in damonto/sigmo.
 func accessNetworkInfo(ctx context.Context, qmiDev string) (string, error) {
 	op := mmKV(ctx)["modem.3gpp.operator-code"]
-	if len(op) < 5 || op == "--" {
-		return "", errors.New("serving network code unknown")
-	}
 	ss, err := run(ctx, "qmicli", "-p", "-d", qmiDev, "--nas-get-serving-system")
 	if err != nil {
 		return "", fmt.Errorf("serving system: %w", err)
+	}
+	if op == "" || op == "--" || len(op) < 5 {
+		op = parseQMIPLMN(ss)
+	}
+	if len(op) < 5 {
+		return "", errors.New("serving network code unknown")
 	}
 	tac, err1 := strconv.ParseUint(qmiValue(ss, "LTE tracking area code"), 10, 16)
 	cell, err2 := strconv.ParseUint(qmiValue(ss, "3GPP cell ID"), 10, 28)
@@ -247,7 +253,7 @@ func openVoLTE(ctx context.Context, st *state, c sessionConfig) (simcard.Reader,
 	fail := func(err error) (simcard.Reader, ims.AccessConfig, func(), error) {
 		return nil, ims.AccessConfig{}, nil, err
 	}
-	if err := lteReady(ctx); err != nil {
+	if err := lteReady(ctx, c.qmiDev); err != nil {
 		return fail(err)
 	}
 	pani, err := accessNetworkInfo(ctx, c.qmiDev)

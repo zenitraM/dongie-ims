@@ -241,9 +241,9 @@ type sessionConfig struct {
 // runSession opens the modem, registers and serves events until the client
 // fails for good, stays unregistered too long, or ctx is cancelled.
 func runSession(ctx context.Context, access string, st *state, br *bridge, vm *voicemail, sp *sipServer, guard *simGuard, c sessionConfig) error {
-	// Which SIM is in? Asked from ModemManager, which doesn't touch the SIM's
-	// file system the way ims-go does.
-	code, err := simCode(ctx)
+	// Which SIM is in? Asked from ModemManager first (or qmicli fallback),
+	// which doesn't touch the SIM's file system the way ims-go does.
+	code, err := simCode(ctx, c.qmiDev)
 	if err != nil {
 		return fmt.Errorf("SIM: %w", err)
 	}
@@ -252,7 +252,7 @@ func runSession(ctx context.Context, access string, st *state, br *bridge, vm *v
 		st.setStatus("disabled")
 		st.noteError(errors.New(reason))
 		c.log.Warn("not touching this SIM", "sim", code, "reason", reason)
-		return waitSIMChange(ctx, code)
+		return waitSIMChange(ctx, code, c.qmiDev)
 	}
 	if err := guard.begin(code); err != nil {
 		return fmt.Errorf("SIM guard: %w", err)
@@ -265,7 +265,7 @@ func runSession(ctx context.Context, access string, st *state, br *bridge, vm *v
 	imei := c.imei
 	if imei == "" {
 		var err error
-		if imei, err = modemIMEI(ctx); err != nil {
+		if imei, err = modemIMEI(ctx, c.qmiDev); err != nil {
 			return fmt.Errorf("IMEI: %w", err)
 		}
 	}
@@ -437,22 +437,27 @@ func openVoWiFi(ctx context.Context, c sessionConfig) (simcard.Reader, func(), e
 	return reader, func() { _ = reader.Close() }, nil
 }
 
-func modemIMEI(ctx context.Context) (string, error) {
+func modemIMEI(ctx context.Context, qmiDev string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	out, err := exec.CommandContext(cctx, "mmcli", "-m", "any", "-K").Output()
-	if err != nil {
-		return "", err
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		k, v, ok := strings.Cut(line, ":")
-		if ok && strings.TrimSpace(k) == "modem.3gpp.imei" {
-			if v = strings.TrimSpace(v); len(v) >= 14 && v != "--" {
-				return v, nil
+	cancel()
+	if err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			k, v, ok := strings.Cut(line, ":")
+			if ok && strings.TrimSpace(k) == "modem.3gpp.imei" {
+				if v = strings.TrimSpace(v); len(v) >= 14 && v != "--" {
+					return v, nil
+				}
 			}
 		}
 	}
-	return "", errors.New("ModemManager has no IMEI yet")
+	if imei, qerr := qmiIMEI(ctx, qmiDev); qerr == nil {
+		return imei, nil
+	} else if err != nil {
+		return "", fmt.Errorf("ModemManager (%w) and qmicli (%w) failed", err, qerr)
+	} else {
+		return "", fmt.Errorf("ModemManager has no IMEI yet; qmicli: %w", qerr)
+	}
 }
 
 // maskNumber keeps the first 3 and last 2 characters: +34•••••98.
@@ -475,9 +480,9 @@ func parseLevel(s string) slog.Level {
 	return slog.LevelInfo
 }
 
-// simCode returns the SIM's MCC+MNC from ModemManager (waits up to 2 min for
-// the PIN to be entered).
-func simCode(ctx context.Context) (string, error) {
+// simCode returns the SIM's MCC+MNC from ModemManager, falling back to qmicli
+// (waits up to 2 min for the PIN to be entered).
+func simCode(ctx context.Context, qmiDev string) (string, error) {
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -503,6 +508,9 @@ func simCode(ctx context.Context) (string, error) {
 				}
 			}
 		}
+		if code, err := qmiSIMCode(ctx, qmiDev); err == nil {
+			return code, nil
+		}
 		if time.Now().After(deadline) {
 			return "", errors.New("operator code not readable (no SIM / PIN not entered?)")
 		}
@@ -516,14 +524,14 @@ func simCode(ctx context.Context) (string, error) {
 
 // waitSIMChange blocks until the SIM changes (a swap usually means a reboot,
 // but hot-swap or a modem reset is possible) or ctx ends.
-func waitSIMChange(ctx context.Context, code string) error {
+func waitSIMChange(ctx context.Context, code, qmiDev string) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(time.Minute):
 		}
-		if now, err := simCode(ctx); err == nil && now != code {
+		if now, err := simCode(ctx, qmiDev); err == nil && now != code {
 			return fmt.Errorf("SIM changed %s -> %s", code, now)
 		}
 	}
