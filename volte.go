@@ -10,8 +10,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -112,16 +115,23 @@ func accessNetworkInfo(ctx context.Context, qmiDev string) (string, error) {
 	return lte.NormalizeAccessNetworkInfo(fmt.Sprintf("3GPP-E-UTRAN-%s;utran-cell-id-3gpp=%s%04X%07X", duplex, op, tac, cell))
 }
 
-// ensureIface brings wwan1 into the main network namespace if the image
-// parked it in the "null" one.
-func ensureIface(ctx context.Context) error {
-	if _, err := run(ctx, "ip", "link", "show", volteIface); err == nil {
+// ensureIface verifies that iface exists in the main network namespace,
+// moving wwan1 out of the "null" namespace if the image parked it there.
+func ensureIface(ctx context.Context, iface string) error {
+	if iface == "" {
+		iface = volteIface
+	}
+	out, err := run(ctx, "ip", "link", "show", iface)
+	if err == nil {
 		return nil
 	}
-	if out, err := run(ctx, "ip", "netns", "exec", volteNetns, "ip", "link", "set", volteIface, "netns", "1"); err != nil {
-		return fmt.Errorf("%s not found (also not in netns %s): %s", volteIface, volteNetns, out)
+	if iface == volteIface {
+		if nout, nerr := run(ctx, "ip", "netns", "exec", volteNetns, "ip", "link", "set", iface, "netns", "1"); nerr != nil {
+			return fmt.Errorf("%s not found (also not in netns %s): %s", iface, volteNetns, nout)
+		}
+		return nil
 	}
-	return nil
+	return fmt.Errorf("%s not found: %s", iface, out)
 }
 
 // ipArgs builds an ip(8) command line, adding "-6" for the IPv6 family. The
@@ -135,12 +145,15 @@ func ipArgs(isV6 bool, args ...string) []string {
 	return append(cmd, args...)
 }
 
-// replaceCmds builds the ip(8) commands that put the IMS PDN address on wwan1
+// replaceCmds builds the ip(8) commands that put the IMS PDN address on iface
 // as a point-to-point link to the WDS gateway (raw-IP: no ARP) and route
-// sockets bound to wwan1, or using its address, through their own table. The
+// sockets bound to iface, or using its address, through their own table. The
 // main routing table is not touched. IPv4 is preferred when the PDN has both
 // families; IPv6 is used when it is the only one.
-func replaceCmds(info ims.PDNNetworkInfo) ([][]string, net.IP, error) {
+func replaceCmds(iface string, info ims.PDNNetworkInfo) ([][]string, net.IP, error) {
+	if iface == "" {
+		iface = volteIface
+	}
 	local, gw, isV6 := info.LocalIPv4, info.IPv4Gateway, false
 	if local == nil || gw == nil {
 		local, gw, isV6 = info.LocalIPv6, info.IPv6Gateway, true
@@ -149,14 +162,14 @@ func replaceCmds(info ims.PDNNetworkInfo) ([][]string, net.IP, error) {
 		return nil, nil, errors.New("IMS PDN without IPv4 or IPv6 address and gateway")
 	}
 	cmds := [][]string{
-		{"ip", "link", "set", volteIface, "up"},
-		ipArgs(isV6, "addr", "add", local.String(), "peer", gw.String(), "dev", volteIface),
+		{"ip", "link", "set", iface, "up"},
+		ipArgs(isV6, "addr", "add", local.String(), "peer", gw.String(), "dev", iface),
 		// The kernel validates a default route's gateway against the same
 		// routing table, so the host route to the gateway must exist in table
 		// 1006 first (an IPv6 default route otherwise fails with EHOSTUNREACH).
-		ipArgs(isV6, "route", "replace", gw.String(), "dev", volteIface, "table", volteTable),
-		ipArgs(isV6, "route", "replace", "default", "via", gw.String(), "dev", volteIface, "table", volteTable),
-		ipArgs(isV6, "rule", "add", "oif", volteIface, "lookup", volteTable, "priority", volteTable),
+		ipArgs(isV6, "route", "replace", gw.String(), "dev", iface, "table", volteTable),
+		ipArgs(isV6, "route", "replace", "default", "via", gw.String(), "dev", iface, "table", volteTable),
+		ipArgs(isV6, "rule", "add", "oif", iface, "lookup", volteTable, "priority", volteTable),
 		ipArgs(isV6, "rule", "add", "from", local.String(), "lookup", volteTable, "priority", volteTable),
 	}
 	return cmds, local, nil
@@ -164,8 +177,11 @@ func replaceCmds(info ims.PDNNetworkInfo) ([][]string, net.IP, error) {
 
 // cleanupCmds builds the ip(8) commands that undo replaceCmds: delete the
 // IPv4 and IPv6 policy rules for table 1006, flush its routes in both
-// families and drop every address on wwan1. Errors are ignored by the caller.
-func cleanupCmds() [][]string {
+// families and drop every address on iface. Errors are ignored by the caller.
+func cleanupCmds(iface string) [][]string {
+	if iface == "" {
+		iface = volteIface
+	}
 	var cmds [][]string
 	for _, isV6 := range []bool{false, true} {
 		// Two rules per family (oif and from); extra deletes fail harmlessly.
@@ -174,16 +190,25 @@ func cleanupCmds() [][]string {
 		}
 		cmds = append(cmds, ipArgs(isV6, "route", "flush", "table", volteTable))
 	}
-	return append(cmds, []string{"ip", "addr", "flush", "dev", volteIface})
+	return append(cmds, []string{"ip", "addr", "flush", "dev", iface})
 }
 
 type p2pNetwork struct {
-	st *state
+	iface string
+	st    *state
+}
+
+func (n p2pNetwork) ifaceName() string {
+	if n.iface == "" {
+		return volteIface
+	}
+	return n.iface
 }
 
 func (n p2pNetwork) Replace(ctx context.Context, info ims.PDNNetworkInfo) (string, error) {
+	iface := n.ifaceName()
 	n.cleanup()
-	cmds, local, err := replaceCmds(info)
+	cmds, local, err := replaceCmds(iface, info)
 	if err != nil {
 		return "", err
 	}
@@ -199,19 +224,19 @@ func (n p2pNetwork) Replace(ctx context.Context, info ims.PDNNetworkInfo) (strin
 		}
 		n.st.setPDN(local.String(), pc)
 	}
-	return volteIface, nil
+	return iface, nil
 }
 
-func (p2pNetwork) cleanup() {
+func (n p2pNetwork) cleanup() {
 	ctx := context.Background()
-	for _, c := range cleanupCmds() {
+	for _, c := range cleanupCmds(n.ifaceName()) {
 		_, _ = run(ctx, c...)
 	}
 }
 
 func (n p2pNetwork) Close() error {
 	n.cleanup()
-	_, _ = run(context.Background(), "ip", "link", "set", volteIface, "down")
+	_, _ = run(context.Background(), "ip", "link", "set", n.ifaceName(), "down")
 	return nil
 }
 
@@ -243,8 +268,104 @@ func voltePDNType(pdnType string) (string, error) {
 	}
 }
 
-// openVoLTE prepares DATA6 and returns the SIM/PDN reader and the access
-// config for ims-go. close releases the QMI channel (which also drops the PDN).
+// parseUSBInterfaceNumber parses a hex USB bInterfaceNumber sysfs string (e.g. "08\n").
+func parseUSBInterfaceNumber(s string) (uint32, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, errors.New("empty USB interface number")
+	}
+	v, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		return 0, fmt.Errorf("invalid USB interface number %q: %w", s, err)
+	}
+	return uint32(v), nil
+}
+
+// usbIfaceNumber detects the USB interface number for a network interface from sysfs.
+func usbIfaceNumber(iface string) (uint32, error) {
+	if iface == "" {
+		return 0, errors.New("empty network interface name")
+	}
+	matches, _ := filepath.Glob(filepath.Join("/sys/class/net", iface, "lower_*", "device", "bInterfaceNumber"))
+	candidates := append(matches, filepath.Join("/sys/class/net", iface, "device", "bInterfaceNumber"))
+	for _, path := range candidates {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		return parseUSBInterfaceNumber(string(b))
+	}
+	return 0, fmt.Errorf("USB interface number not found in sysfs for %s", iface)
+}
+
+// openVoLTEQCOMClient opens the QCOM QMI client for either MSM8916 DATA6_CNTL
+// rpmsg mode (volteMuxID == 0) or USB QMI QMAP mode via qmi-proxy (volteMuxID > 0).
+func openVoLTEQCOMClient(ctx context.Context, c sessionConfig, iface string) (*qcom.Client, *qcom.WDSMuxDataPort, error) {
+	if c.volteMuxID == 0 {
+		dev, err := data6Endpoint()
+		if err != nil {
+			return nil, nil, fmt.Errorf("DATA6 QMI channel: %w", err)
+		}
+		conn, err := cdcwdm.Open(dev)
+		if err != nil {
+			return nil, nil, fmt.Errorf("opening %s: %w", dev, err)
+		}
+		qc, err := qcom.NewClient(qmi.New(&rpmsgConn{Conn: conn}), qcom.WithSlot(1))
+		if err != nil {
+			_ = conn.Close()
+			return nil, nil, fmt.Errorf("QMI client on %s: %w", dev, err)
+		}
+		if err := qc.SetWDALinkLayerProtocol(ctx, qcom.WDALinkLayerRawIP); err != nil {
+			_ = qc.Close()
+			return nil, nil, fmt.Errorf("raw-IP on DATA6: %w", err)
+		}
+		return qc, nil, nil
+	}
+
+	usbIface, err := usbIfaceNumber(iface)
+	if err != nil {
+		return nil, nil, err
+	}
+	tr, err := qmi.Open(ctx, qmi.WithProxy(c.qmiDev))
+	if err != nil {
+		return nil, nil, fmt.Errorf("opening QMI on %s: %w", c.qmiDev, err)
+	}
+	qc, err := qcom.NewClient(tr, qcom.WithSlot(1))
+	if err != nil {
+		_ = tr.Close()
+		return nil, nil, fmt.Errorf("QMI client on %s: %w", c.qmiDev, err)
+	}
+	muxPort := &qcom.WDSMuxDataPort{
+		Endpoint: &qcom.DataEndpoint{
+			Type:        qcom.DataEndpointHSUSB,
+			InterfaceID: usbIface,
+		},
+		MuxID: uint8(c.volteMuxID),
+	}
+	return qc, muxPort, nil
+}
+
+// ensureIMSProfile ensures a persistent IMS APN profile exists and requests P-CSCF via PCO.
+func ensureIMSProfile(ctx context.Context, qc *qcom.Client, log *slog.Logger) (uint8, error) {
+	// persistent modem profile for the IMS APN; the P-CSCF comes via PCO only
+	// when the profile asks for it
+	idx, err := qc.WDSProfileIndex(ctx, volteAPN)
+	if err != nil {
+		id, cerr := qc.WDSCreateProfileWithConfig(ctx, qcom.WDSProfileConfig{Name: "ims", APN: volteAPN, PDPType: qcom.WDSPDPTypeIPv4v6})
+		if cerr != nil {
+			return 0, fmt.Errorf("creating IMS profile: %w", cerr)
+		}
+		idx = id.Index
+		log.Info("created modem profile for the IMS APN", "index", idx)
+	}
+	if err := qc.WDSModifyProfile(ctx, qcom.WDSProfileID{Type: qcom.WDSProfileType3GPP, Index: idx}, true); err != nil {
+		log.Warn("IMS profile: P-CSCF via PCO not set", "err", err)
+	}
+	return idx, nil
+}
+
+// openVoLTE prepares DATA6 or USB QMI QMAP and returns the SIM/PDN reader and the
+// access config for ims-go. close releases the QMI channel (which also drops the PDN).
 func openVoLTE(ctx context.Context, st *state, c sessionConfig) (simcard.Reader, ims.AccessConfig, func(), error) {
 	pdnType, err := voltePDNType(c.voltePDNType)
 	if err != nil {
@@ -260,47 +381,29 @@ func openVoLTE(ctx context.Context, st *state, c sessionConfig) (simcard.Reader,
 	if err != nil {
 		return fail(err)
 	}
-	if err := ensureIface(ctx); err != nil {
+	netw := p2pNetwork{iface: c.volteIface, st: st}
+	iface := netw.ifaceName()
+	if err := ensureIface(ctx, iface); err != nil {
 		return fail(err)
 	}
-	dev, err := data6Endpoint()
+	qc, muxPort, err := openVoLTEQCOMClient(ctx, c, iface)
 	if err != nil {
-		return fail(fmt.Errorf("DATA6 QMI channel: %w", err))
+		return fail(err)
 	}
-	conn, err := cdcwdm.Open(dev)
+	idx, err := ensureIMSProfile(ctx, qc, c.log)
 	if err != nil {
-		return fail(fmt.Errorf("opening %s: %w", dev, err))
-	}
-	qc, err := qcom.NewClient(qmi.New(&rpmsgConn{Conn: conn}), qcom.WithSlot(1))
-	if err != nil {
-		_ = conn.Close()
-		return fail(fmt.Errorf("QMI client on %s: %w", dev, err))
-	}
-	if err := qc.SetWDALinkLayerProtocol(ctx, qcom.WDALinkLayerRawIP); err != nil {
 		_ = qc.Close()
-		return fail(fmt.Errorf("raw-IP on DATA6: %w", err))
+		return fail(err)
 	}
-	// persistent modem profile for the IMS APN; the P-CSCF comes via PCO only
-	// when the profile asks for it
-	idx, err := qc.WDSProfileIndex(ctx, volteAPN)
-	if err != nil {
-		id, cerr := qc.WDSCreateProfileWithConfig(ctx, qcom.WDSProfileConfig{Name: "ims", APN: volteAPN, PDPType: qcom.WDSPDPTypeIPv4v6})
-		if cerr != nil {
-			_ = qc.Close()
-			return fail(fmt.Errorf("creating IMS profile: %w", cerr))
-		}
-		idx = id.Index
-		c.log.Info("created modem profile for the IMS APN", "index", idx)
-	}
-	if err := qc.WDSModifyProfile(ctx, qcom.WDSProfileID{Type: qcom.WDSProfileType3GPP, Index: idx}, true); err != nil {
-		c.log.Warn("IMS profile: P-CSCF via PCO not set", "err", err)
-	}
-	client, err := ims.NewQCOMClient(qc, ims.QCOMClientConfig{Network: p2pNetwork{st: st}})
+	client, err := ims.NewQCOMClient(qc, ims.QCOMClientConfig{
+		Network:     netw,
+		MuxDataPort: muxPort,
+	})
 	if err != nil {
 		_ = qc.Close()
 		return fail(fmt.Errorf("IMS QCOM client: %w", err))
 	}
 	reader := lenientQCOMClient{client}
 	access := ims.VoLTE(lte.Config{APN: volteAPN, PDNType: pdnType, ProfileIndex: idx, AccessNetworkInfo: pani})
-	return reader, access, func() { _ = reader.Close(); p2pNetwork{}.Close() }, nil
+	return reader, access, func() { _ = reader.Close(); netw.Close() }, nil
 }

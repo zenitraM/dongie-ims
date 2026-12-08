@@ -39,21 +39,24 @@ var version = "0.4.0"
 
 func main() {
 	var (
-		socket   = flag.String("socket", "/run/dongie-ims/api.sock", "unix socket for the JSON API")
-		group    = flag.String("group", "dongie", "group allowed to use the socket")
-		qmiDev   = flag.String("qmi", "/dev/wwan0qmi0", "QMI device (opened through qmi-proxy)")
-		carriers = flag.String("carriers", "", "carrier profile JSON (default: built-in Orange ES profile)")
-		imei     = flag.String("imei", "", "terminal IMEI (default: ask ModemManager)")
-		onCall   = flag.String("on-call", "ring", "incoming calls: ring (let it ring, network decides) or reject (486 Busy)")
-		stateDir = flag.String("state-dir", "/var/lib/dongie-ims", "persistent state (SIM crash guard)")
-		disabled = flag.String("disable-sims", "", "comma-separated SIM MCC+MNC codes to never touch (e.g. 26201)")
-		logLevel = flag.String("log-level", "info", "debug|info|warn|error (ims-go internals log at warn unless debug)")
-		vmFile   = flag.String("voicemail-file", "/var/lib/dongie/ims-voicemail.json", "voicemail settings, written by dongie (missing = off)")
-		greetWAV = flag.String("greeting", "/var/lib/dongie/ims-greeting.wav", "voicemail greeting: WAV, PCM 16-bit mono 16 kHz (dongie converts uploads)")
-		sipFile  = flag.String("sip-file", "/var/lib/dongie/ims-sip.json", "phone apps (SIP) settings, written by dongie (missing = off)")
-		modeFile = flag.String("mode-file", "/var/lib/dongie/ims-mode", "access mode chosen in dongie: vowifi | volte | volte+vowifi | vowifi+volte (missing = vowifi)")
-		voltePDN = flag.String("volte-pdn-type", defaultVoltePDNType, "VoLTE IMS PDN address family: ipv4v6 (dual stack, falls back to the family the network allows) | ipv4 | ipv6")
-		showVer  = flag.Bool("version", false, "print version")
+		socket      = flag.String("socket", "/run/dongie-ims/api.sock", "unix socket for the JSON API")
+		group       = flag.String("group", "dongie", "group allowed to use the socket")
+		qmiDev      = flag.String("qmi", "/dev/wwan0qmi0", "QMI device (opened through qmi-proxy)")
+		carriers    = flag.String("carriers", "", "carrier profile JSON (default: built-in Orange ES profile)")
+		imei        = flag.String("imei", "", "terminal IMEI (default: ask ModemManager)")
+		onCall      = flag.String("on-call", "ring", "incoming calls: ring (let it ring, network decides) or reject (486 Busy)")
+		stateDir    = flag.String("state-dir", "/var/lib/dongie-ims", "persistent state (SIM crash guard)")
+		disabled    = flag.String("disable-sims", "", "comma-separated SIM MCC+MNC codes to never touch (e.g. 26201)")
+		logLevel    = flag.String("log-level", "info", "debug|info|warn|error (ims-go internals log at warn unless debug)")
+		vmFile      = flag.String("voicemail-file", "/var/lib/dongie/ims-voicemail.json", "voicemail settings, written by dongie (missing = off)")
+		greetWAV    = flag.String("greeting", "/var/lib/dongie/ims-greeting.wav", "voicemail greeting: WAV, PCM 16-bit mono 16 kHz (dongie converts uploads)")
+		sipFile     = flag.String("sip-file", "/var/lib/dongie/ims-sip.json", "phone apps (SIP) settings, written by dongie (missing = off)")
+		modeFile    = flag.String("mode-file", "/var/lib/dongie/ims-mode", "access mode chosen in dongie: vowifi | volte | volte+vowifi | vowifi+volte (missing = vowifi)")
+		voltePDN    = flag.String("volte-pdn-type", defaultVoltePDNType, "VoLTE IMS PDN address family: ipv4v6 (dual stack, falls back to the family the network allows) | ipv4 | ipv6")
+		volteIf     = flag.String("volte-iface", "", "VoLTE network interface (default: wwan1 in MSM8916 rpmsg mode; e.g. qmimux1)")
+		volteMuxID  = flag.Uint("volte-mux-id", 0, "VoLTE QMAP mux ID (1..254) for USB QMI modems via qmi-proxy (0 = MSM8916 DATA6_CNTL rpmsg mode)")
+		bridgeAllow = flag.String("bridge-allow", "", "comma-separated CIDRs for WebRTC ICE candidates (default: tailnet/hotspot/USB subnets)")
+		showVer     = flag.Bool("version", false, "print version")
 	)
 	flag.Parse()
 	if *showVer {
@@ -62,6 +65,14 @@ func main() {
 	}
 	if *onCall != "ring" && *onCall != "reject" {
 		fmt.Fprintln(os.Stderr, "-on-call must be ring or reject")
+		os.Exit(2)
+	}
+	if *volteMuxID > 254 {
+		fmt.Fprintln(os.Stderr, "-volte-mux-id must be between 0 and 254")
+		os.Exit(2)
+	}
+	if *volteMuxID > 0 && *volteIf == "" {
+		fmt.Fprintln(os.Stderr, "-volte-iface is required when -volte-mux-id is set")
 		os.Exit(2)
 	}
 	lvl := parseLevel(*logLevel)
@@ -94,7 +105,7 @@ func main() {
 
 	st := newState(*onCall)
 	guard := newSIMGuard(*stateDir, *disabled, log)
-	br, err := newBridge(st, log)
+	br, err := newBridge(st, *bridgeAllow, log)
 	if err != nil {
 		log.Error("webrtc", "err", err)
 		os.Exit(1)
@@ -154,7 +165,7 @@ func main() {
 			}
 		}(idx > 0)
 		started := time.Now()
-		err := runSession(sctx, access, st, br, vm, sp, guard, sessionConfig{qmiDev: *qmiDev, imei: *imei, profiles: &profiles, log: log, imsLog: imsLog, voltePDNType: *voltePDN})
+		err := runSession(sctx, access, st, br, vm, sp, guard, sessionConfig{qmiDev: *qmiDev, imei: *imei, profiles: &profiles, log: log, imsLog: imsLog, voltePDNType: *voltePDN, volteIface: *volteIf, volteMuxID: *volteMuxID})
 		close(done)
 		cancel()
 		if ctx.Err() != nil {
@@ -236,6 +247,8 @@ type sessionConfig struct {
 	log          *slog.Logger
 	imsLog       *slog.Logger
 	voltePDNType string
+	volteIface   string
+	volteMuxID   uint
 }
 
 // runSession opens the modem, registers and serves events until the client

@@ -45,7 +45,7 @@ func indexOf(t *testing.T, cmds [][]string, want []string) int {
 
 func TestReplaceCmdsIPv4(t *testing.T) {
 	gw := "10.64.0.1"
-	cmds, local, err := replaceCmds(ims.PDNNetworkInfo{
+	cmds, local, err := replaceCmds("", ims.PDNNetworkInfo{
 		LocalIPv4:   mustIP(t, "10.64.0.7"),
 		IPv4Gateway: mustIP(t, gw),
 	})
@@ -79,7 +79,7 @@ func TestReplaceCmdsIPv4(t *testing.T) {
 
 func TestReplaceCmdsIPv6(t *testing.T) {
 	gw := "fd00:64::1"
-	cmds, local, err := replaceCmds(ims.PDNNetworkInfo{
+	cmds, local, err := replaceCmds("", ims.PDNNetworkInfo{
 		LocalIPv6:   mustIP(t, "fd00:64::7"),
 		IPv6Gateway: mustIP(t, gw),
 	})
@@ -110,7 +110,7 @@ func TestReplaceCmdsIPv6(t *testing.T) {
 }
 
 func TestReplaceCmdsDualStackPrefersIPv4(t *testing.T) {
-	cmds, local, err := replaceCmds(ims.PDNNetworkInfo{
+	cmds, local, err := replaceCmds("", ims.PDNNetworkInfo{
 		LocalIPv4:   mustIP(t, "10.64.0.7"),
 		IPv4Gateway: mustIP(t, "10.64.0.1"),
 		LocalIPv6:   mustIP(t, "fd00:64::7"),
@@ -125,28 +125,78 @@ func TestReplaceCmdsDualStackPrefersIPv4(t *testing.T) {
 	indexOf(t, cmds, []string{"ip", "route", "replace", "default", "via", "10.64.0.1", "dev", volteIface, "table", volteTable})
 }
 
+func TestReplaceCmdsCustomIface(t *testing.T) {
+	const iface = "qmimux1"
+	gw := "10.64.0.1"
+	cmds, local, err := replaceCmds(iface, ims.PDNNetworkInfo{
+		LocalIPv4:   mustIP(t, "10.64.0.7"),
+		IPv4Gateway: mustIP(t, gw),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if local.String() != "10.64.0.7" {
+		t.Fatalf("local = %s", local)
+	}
+	assertNoEmptyArgs(t, cmds)
+	indexOf(t, cmds, []string{"ip", "link", "set", iface, "up"})
+	indexOf(t, cmds, []string{"ip", "addr", "add", "10.64.0.7", "peer", gw, "dev", iface})
+	indexOf(t, cmds, []string{"ip", "route", "replace", gw, "dev", iface, "table", volteTable})
+	indexOf(t, cmds, []string{"ip", "route", "replace", "default", "via", gw, "dev", iface, "table", volteTable})
+	indexOf(t, cmds, []string{"ip", "rule", "add", "oif", iface, "lookup", volteTable, "priority", volteTable})
+	indexOf(t, cmds, []string{"ip", "rule", "add", "from", "10.64.0.7", "lookup", volteTable, "priority", volteTable})
+}
+
 func TestReplaceCmdsNoAddress(t *testing.T) {
-	if _, _, err := replaceCmds(ims.PDNNetworkInfo{}); err == nil {
+	if _, _, err := replaceCmds("", ims.PDNNetworkInfo{}); err == nil {
 		t.Fatal("expected error for a PDN without address and gateway")
 	}
-	if _, _, err := replaceCmds(ims.PDNNetworkInfo{LocalIPv6: mustIP(t, "fd00:64::7")}); err == nil {
+	if _, _, err := replaceCmds("", ims.PDNNetworkInfo{LocalIPv6: mustIP(t, "fd00:64::7")}); err == nil {
 		t.Fatal("expected error for a PDN without gateway")
 	}
 }
 
 func TestCleanupCmds(t *testing.T) {
-	cmds := cleanupCmds()
-	assertNoEmptyArgs(t, cmds)
-	for _, isV6 := range []bool{false, true} {
-		for range 4 {
-			indexOf(t, cmds, ipArgs(isV6, "rule", "del", "lookup", volteTable))
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"", volteIface},
+		{"qmimux1", "qmimux1"},
+	} {
+		cmds := cleanupCmds(tc.in)
+		assertNoEmptyArgs(t, cmds)
+		for _, isV6 := range []bool{false, true} {
+			for range 4 {
+				indexOf(t, cmds, ipArgs(isV6, "rule", "del", "lookup", volteTable))
+			}
+			indexOf(t, cmds, ipArgs(isV6, "route", "flush", "table", volteTable))
 		}
-		indexOf(t, cmds, ipArgs(isV6, "route", "flush", "table", volteTable))
+		indexOf(t, cmds, []string{"ip", "addr", "flush", "dev", tc.want})
+		for _, c := range cmds {
+			if strings.Contains(strings.Join(c, " "), "-6 -6") {
+				t.Fatalf("repeated -6: %q", c)
+			}
+		}
 	}
-	indexOf(t, cmds, []string{"ip", "addr", "flush", "dev", volteIface})
-	for _, c := range cmds {
-		if strings.Contains(strings.Join(c, " "), "-6 -6") {
-			t.Fatalf("repeated -6: %q", c)
+}
+
+func TestParseUSBInterfaceNumber(t *testing.T) {
+	for in, want := range map[string]uint32{
+		"08\n": 8,
+		"0a":   10,
+		"0A\n": 10,
+		"0":    0,
+		"1f":   31,
+	} {
+		got, err := parseUSBInterfaceNumber(in)
+		if err != nil || got != want {
+			t.Fatalf("parseUSBInterfaceNumber(%q) = %d, %v (want %d)", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "   \n", "zz", "-1"} {
+		if got, err := parseUSBInterfaceNumber(bad); err == nil {
+			t.Fatalf("parseUSBInterfaceNumber(%q) = %d, expected error", bad, got)
 		}
 	}
 }
