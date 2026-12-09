@@ -267,10 +267,17 @@ function askUser(text, yes, danger) {
 function authRequired() { const b = $("authbanner"); if (b) b.hidden = false; }
 function authOK() { const b = $("authbanner"); if (b) b.hidden = true; }
 
+function saveSid(s) {
+  if (!s) return;
+  try { sessionStorage.setItem("dongie-sid", s); } catch (_) {}
+  try {
+    document.cookie = "dongie_sid=" + encodeURIComponent(s) + "; path=/; SameSite=Strict" + (location.protocol === "https:" ? "; Secure" : "");
+  } catch (_) {}
+}
 function initLuciSession() {
   const m = (location.hash || "").match(/(?:^|[#&])sid=([0-9a-fA-F]+)/);
   if (m && m[1]) {
-    try { sessionStorage.setItem("dongie-sid", m[1]); } catch (_) {}
+    saveSid(m[1]);
     try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
   }
 }
@@ -279,11 +286,15 @@ function luciSessionId() {
   try {
     if (window.parent && window.parent !== window && window.parent.L && window.parent.L.env && window.parent.L.env.sessionid) {
       const s = window.parent.L.env.sessionid;
-      try { sessionStorage.setItem("dongie-sid", s); } catch (_) {}
+      saveSid(s);
       return s;
     }
   } catch (_) {}
-  try { return sessionStorage.getItem("dongie-sid") || ""; } catch (_) { return ""; }
+  try {
+    const s = sessionStorage.getItem("dongie-sid") || "";
+    if (s) saveSid(s);
+    return s;
+  } catch (_) { return ""; }
 }
 
 async function api(path, opt = {}) {

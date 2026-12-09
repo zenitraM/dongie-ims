@@ -146,7 +146,7 @@ func sessionToken(cookieHeader string) string {
 			values[c.Name] = c.Value
 		}
 	}
-	for _, name := range []string{"sysauth_https", "sysauth_http", "sysauth"} {
+	for _, name := range []string{"sysauth_https", "sysauth_http", "sysauth", "dongie_sid"} {
 		if v := values[name]; v != "" {
 			return v
 		}
@@ -168,7 +168,11 @@ func ubusSessionValid(token string) bool {
 	if err != nil {
 		return false
 	}
-	out, err := exec.CommandContext(ctx, "ubus", "call", "session", "get", string(payload)).Output()
+	ubusBin := "/bin/ubus"
+	if _, err := os.Stat(ubusBin); err != nil {
+		ubusBin = "ubus"
+	}
+	out, err := exec.CommandContext(ctx, ubusBin, "call", "session", "get", string(payload)).Output()
 	if err != nil {
 		return false
 	}
