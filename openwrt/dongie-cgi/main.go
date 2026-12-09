@@ -275,6 +275,10 @@ func writeCGI(w io.Writer, resp cgiResponse) {
 	if ct == "" {
 		ct = "application/json"
 	}
-	fmt.Fprintf(w, "Status: %d\r\nContent-Type: %s\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n", resp.status, ct, len(resp.body))
+	reason := http.StatusText(resp.status)
+	if reason == "" {
+		reason = "Status"
+	}
+	fmt.Fprintf(w, "Status: %d %s\r\nContent-Type: %s\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n", resp.status, reason, ct, len(resp.body))
 	_, _ = w.Write(resp.body)
 }
