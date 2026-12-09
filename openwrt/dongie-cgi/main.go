@@ -43,6 +43,7 @@ type cgiRequest struct {
 	contentType   string
 	contentLength int
 	cookies       string
+	sessionHeader string
 	body          []byte
 }
 
@@ -69,11 +70,12 @@ func main() {
 
 func requestFromEnv(getenv func(string) string, stdin io.Reader) (cgiRequest, error) {
 	req := cgiRequest{
-		path:        getenv("PATH_INFO"),
-		method:      getenv("REQUEST_METHOD"),
-		query:       getenv("QUERY_STRING"),
-		contentType: getenv("CONTENT_TYPE"),
-		cookies:     getenv("HTTP_COOKIE"),
+		path:          getenv("PATH_INFO"),
+		method:        getenv("REQUEST_METHOD"),
+		query:         getenv("QUERY_STRING"),
+		contentType:   getenv("CONTENT_TYPE"),
+		cookies:       getenv("HTTP_COOKIE"),
+		sessionHeader: strings.TrimSpace(getenv("HTTP_X_LUCI_SESSION")),
 	}
 	if req.path == "" {
 		req.path = "/v1/status"
@@ -153,10 +155,11 @@ func sessionToken(cookieHeader string) string {
 }
 
 // ubusSessionValid checks a LuCI token against rpcd's session manager. `ubus
-// call session get` returns {"values":{"ubus_rpc_session":"...",...}} for a
-// live session and an error (non-zero exit / empty values) otherwise.
+// call session get` returns {"values":{"username":"root","token":"..."}} for a
+// live authenticated session, an empty {"values":{}} for the unauthenticated
+// zero session, and a non-zero exit status for unknown/expired tokens.
 func ubusSessionValid(token string) bool {
-	if token == "" {
+	if token == "" || strings.Trim(token, "0") == "" {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -175,13 +178,16 @@ func ubusSessionValid(token string) bool {
 	if err := json.Unmarshal(out, &res); err != nil || res.Values == nil {
 		return false
 	}
-	got, _ := res.Values["ubus_rpc_session"].(string)
-	return got != "" && got == token
+	user, _ := res.Values["username"].(string)
+	return user != ""
 }
 
 func handle(req cgiRequest, dial func(string, string) (net.Conn, error), valid sessionValidator, noAuth bool) cgiResponse {
 	if !noAuth {
-		token := sessionToken(req.cookies)
+		token := req.sessionHeader
+		if token == "" {
+			token = sessionToken(req.cookies)
+		}
 		if token == "" || valid == nil || !valid(token) {
 			return jsonResponse(http.StatusUnauthorized, "authentication required")
 		}

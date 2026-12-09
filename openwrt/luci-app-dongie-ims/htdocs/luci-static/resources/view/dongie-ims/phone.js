@@ -8,7 +8,8 @@
  */
 return view.extend({
 	render: function() {
-		var src = '/dongie.html';
+		var sid = (typeof L !== 'undefined' && L.env && L.env.sessionid) ? L.env.sessionid : '';
+		var src = '/dongie.html' + (sid ? '#sid=' + encodeURIComponent(sid) : '');
 		var frameHeight = 'calc(100vh - 210px)';
 
 		return E('div', { 'class': 'cbi-map' }, [

@@ -267,8 +267,29 @@ function askUser(text, yes, danger) {
 function authRequired() { const b = $("authbanner"); if (b) b.hidden = false; }
 function authOK() { const b = $("authbanner"); if (b) b.hidden = true; }
 
+function initLuciSession() {
+  const m = (location.hash || "").match(/(?:^|[#&])sid=([0-9a-fA-F]+)/);
+  if (m && m[1]) {
+    try { sessionStorage.setItem("dongie-sid", m[1]); } catch (_) {}
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+  }
+}
+initLuciSession();
+function luciSessionId() {
+  try {
+    if (window.parent && window.parent !== window && window.parent.L && window.parent.L.env && window.parent.L.env.sessionid) {
+      const s = window.parent.L.env.sessionid;
+      try { sessionStorage.setItem("dongie-sid", s); } catch (_) {}
+      return s;
+    }
+  } catch (_) {}
+  try { return sessionStorage.getItem("dongie-sid") || ""; } catch (_) { return ""; }
+}
+
 async function api(path, opt = {}) {
   opt.headers = Object.assign({}, opt.headers || {});
+  const sid = luciSessionId();
+  if (sid) opt.headers["X-LuCI-Session"] = sid;
   if (opt.json !== undefined) { opt.body = JSON.stringify(opt.json); opt.headers["Content-Type"] = "application/json"; }
   const r = await fetch(API + path, opt);
   let body = null; try { body = await r.json(); } catch (_) {}
@@ -281,7 +302,10 @@ async function api(path, opt = {}) {
 const wavCache = new Map();
 async function wavUrl(path) {
   if (wavCache.has(path)) return wavCache.get(path);
-  const r = await fetch(API + path);
+  const headers = {};
+  const sid = luciSessionId();
+  if (sid) headers["X-LuCI-Session"] = sid;
+  const r = await fetch(API + path, {headers});
   if (r.status === 401) { authRequired(); throw new Error("authentication required"); }
   if (!r.ok) { let m = "HTTP " + r.status; try { m = (await r.json()).error || m; } catch (_) {} throw new Error(m); }
   authOK();
