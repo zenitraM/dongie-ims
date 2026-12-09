@@ -3,6 +3,8 @@ package main
 
 import (
 	"net"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +31,7 @@ type Snapshot struct {
 	LastError     string   `json:"last_error,omitempty"`
 	LastErrorAt   int64    `json:"last_error_at,omitempty"`
 	MSISDN        string   `json:"msisdn,omitempty"`
+	MSISDNs       []string `json:"msisdns,omitempty"` // all distinct numbers, only for MultiSIM lines
 	InnerIP       string   `json:"inner_ip,omitempty"`
 	PCSCF         []string `json:"pcscf,omitempty"`
 	OnCall        string   `json:"on_call"`
@@ -249,9 +252,7 @@ func (s *state) sync(c *ims.Client, status string, err error) bool {
 	s.snap.Registered = reg.Registered
 	if reg.Registered {
 		s.snap.Status = string(ims.StatusRegistered)
-		if reg.MSISDN != "" {
-			s.snap.MSISDN = reg.MSISDN
-		}
+		s.setMSISDN(reg)
 		if s.snap.Access == accessVoLTE {
 			// no tunnel: the IMS PDN's address and P-CSCFs (p2pNetwork)
 			s.snap.InnerIP = s.pdnIP
@@ -268,11 +269,94 @@ func (s *state) sync(c *ims.Client, status string, err error) bool {
 		}
 	} else {
 		s.snap.Since = 0
+		s.snap.MSISDNs = nil
 		if status != "" {
 			s.snap.Status = status
 		}
 	}
 	return became
+}
+
+// setMSISDN records the network identity. ims-go leaves MSISDN empty when
+// P-Associated-URI carries more than one distinct global number (MultiSIM), so
+// fall back to the first associated URI and expose the full list separately.
+func (s *state) setMSISDN(reg ims.RegistrationInfo) {
+	numbers := msisdnsFromAssociatedURIs(reg.AssociatedURIs)
+	switch {
+	case reg.MSISDN != "":
+		s.snap.MSISDN = reg.MSISDN
+	case len(numbers) > 0:
+		s.snap.MSISDN = numbers[0]
+	}
+	if len(numbers) > 1 {
+		s.snap.MSISDNs = numbers
+	} else {
+		s.snap.MSISDNs = nil
+	}
+}
+
+// msisdnsFromAssociatedURIs returns the unique global numbers (E.164, leading
+// "+") carried by tel:, sip: and sips: identities, preserving first-seen order.
+// Non-global identities (e.g. IMSIs) are ignored.
+func msisdnsFromAssociatedURIs(uris []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, uri := range uris {
+		number := e164FromURI(uri)
+		if number == "" || seen[number] {
+			continue
+		}
+		seen[number] = true
+		out = append(out, number)
+	}
+	return out
+}
+
+// e164FromURI extracts a global number from a single tel:/sip:/sips: URI,
+// accepting optional <...> brackets, ;parameters and @domain.
+func e164FromURI(uri string) string {
+	uri = strings.TrimSpace(uri)
+	if strings.HasPrefix(uri, "<") {
+		end := strings.IndexByte(uri, '>')
+		if end < 0 {
+			return ""
+		}
+		uri = uri[1:end]
+	}
+	scheme, rest, ok := strings.Cut(uri, ":")
+	if !ok {
+		return ""
+	}
+	switch strings.ToLower(scheme) {
+	case "tel", "sip", "sips":
+	default:
+		return ""
+	}
+	if i := strings.IndexByte(rest, '@'); i >= 0 {
+		rest = rest[:i]
+	}
+	if i := strings.IndexByte(rest, ';'); i >= 0 {
+		rest = rest[:i]
+	}
+	number, err := url.PathUnescape(rest)
+	if err != nil || !strings.HasPrefix(number, "+") {
+		return ""
+	}
+	var normalized strings.Builder
+	normalized.WriteByte('+')
+	for _, r := range number[1:] {
+		switch {
+		case r >= '0' && r <= '9':
+			normalized.WriteRune(r)
+		case r == '-', r == '.', r == '(', r == ')', r == ' ':
+		default:
+			return ""
+		}
+	}
+	if normalized.Len() < 2 {
+		return ""
+	}
+	return normalized.String()
 }
 
 // setAccess records the access the next session uses.
@@ -316,6 +400,7 @@ func (s *state) setDown(err error) {
 	s.snap.Since = 0
 	s.snap.InnerIP = ""
 	s.snap.PCSCF = nil
+	s.snap.MSISDNs = nil
 	if err != nil {
 		s.noteErrorLocked(err)
 	}
