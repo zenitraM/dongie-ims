@@ -1,0 +1,868 @@
+<!doctype html>
+<!-- Standalone dongie-ims web UI, styled after derpyspike/dongie-rs (Catppuccin Latte / Mocha) -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>dongie</title>
+<style>
+/* Catppuccin — Latte (light) / Mocha (dark). https://catppuccin.com/palette */
+:root{
+  --rosewater:#dc8a78;--flamingo:#dd7878;--pink:#ea76cb;--mauve:#8839ef;--red:#d20f39;--maroon:#e64553;--peach:#fe640b;
+  --yellow:#df8e1d;--green:#40a02b;--teal:#179299;--sky:#04a5e5;--sapphire:#209fb5;--blue:#1e66f5;--lavender:#7287fd;
+  --text:#4c4f69;--subtext1:#5c5f77;--subtext0:#6c6c85;--overlay1:#8c8fa1;--overlay0:#9ca0b0;
+  --surface2:#acb0be;--surface1:#bcc0cc;--surface0:#ccd0da;--base:#eff1f5;--mantle:#e6e9ef;--crust:#dce0e8;
+  --shadow:0 1px 2px rgba(76,79,105,.08),0 4px 14px rgba(76,79,105,.06);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=latte]){
+  --rosewater:#f5e0dc;--flamingo:#f2cdcd;--pink:#f5c2e7;--mauve:#cba6f7;--red:#f38ba8;--maroon:#eba0ac;--peach:#fab387;
+  --yellow:#f9e2af;--green:#a6e3a1;--teal:#94e2d5;--sky:#89dceb;--sapphire:#74c7ec;--blue:#89b4fa;--lavender:#b4befe;
+  --text:#cdd6f4;--subtext1:#bac2de;--subtext0:#a6adc8;--overlay1:#7f849c;--overlay0:#6c7086;
+  --surface2:#585b70;--surface1:#45475a;--surface0:#313244;--base:#1e1e2e;--mantle:#181825;--crust:#11111b;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.25);
+}}
+:root[data-theme=mocha]{
+  --rosewater:#f5e0dc;--flamingo:#f2cdcd;--pink:#f5c2e7;--mauve:#cba6f7;--red:#f38ba8;--maroon:#eba0ac;--peach:#fab387;
+  --yellow:#f9e2af;--green:#a6e3a1;--teal:#94e2d5;--sky:#89dceb;--sapphire:#74c7ec;--blue:#89b4fa;--lavender:#b4befe;
+  --text:#cdd6f4;--subtext1:#bac2de;--subtext0:#a6adc8;--overlay1:#7f849c;--overlay0:#6c7086;
+  --surface2:#585b70;--surface1:#45475a;--surface0:#313244;--base:#1e1e2e;--mantle:#181825;--crust:#11111b;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.25);
+}
+*{box-sizing:border-box}
+html{background:var(--base)}
+body{margin:0;background:var(--base);color:var(--text);font:14.5px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.good{color:var(--green)}.ok{color:var(--yellow)}.bad{color:var(--red);font-weight:600}.mut{color:var(--subtext0)}.small{font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
+
+/* header */
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--mantle) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--surface0)}
+.hwrap{max-width:1160px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.logo{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font-size:20px;background:linear-gradient(135deg,var(--mauve),var(--pink));box-shadow:var(--shadow);flex:none}
+.title h1{font-size:18px;margin:0;line-height:1.15;background:linear-gradient(90deg,var(--mauve),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent}
+.title .sub{color:var(--subtext0);font-size:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;flex:1;justify-content:center}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:3px 10px;border-radius:99px;background:var(--surface0);color:var(--subtext1);white-space:nowrap}
+.chip b{color:var(--text);font-weight:600}
+.chip.good{background:color-mix(in srgb,var(--green) 18%,var(--surface0))}
+.chip.ok{background:color-mix(in srgb,var(--yellow) 22%,var(--surface0))}
+.chip.bad{background:color-mix(in srgb,var(--red) 20%,var(--surface0))}
+.hright{display:flex;gap:8px;align-items:center}
+
+button{font:inherit;font-size:13.5px;border:1px solid var(--surface1);background:var(--surface0);color:var(--text);border-radius:9px;padding:5px 12px;cursor:pointer;transition:background .15s}
+button:hover{background:var(--surface1)}
+button.pri{background:var(--mauve);border-color:var(--mauve);color:var(--base);font-weight:600}
+button.pri:hover{filter:brightness(1.06)}
+button.danger{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,var(--surface1))}
+button.end{background:var(--red);border-color:var(--red);color:var(--base);font-weight:700}
+button.ghost{background:transparent;border-color:transparent;padding:5px 8px}
+button.small{font-size:12px;padding:2px 8px}
+button:disabled{opacity:.5;cursor:default}
+
+/* layout */
+main{max-width:1160px;margin:0 auto;padding:16px 16px 90px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;align-items:start}
+@media (max-width:480px){.grid{grid-template-columns:1fr}}
+.card{--acc:var(--mauve);background:var(--mantle);border:1px solid var(--surface0);border-radius:14px;padding:13px 15px 12px;min-width:0;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.card::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--acc);opacity:.9}
+.card h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--acc);margin:1px 0 9px;display:flex;align-items:center;gap:7px}
+.card h2 .ic{font-size:15px}
+.card h2 .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.hero{display:flex;align-items:center;gap:9px;margin:-1px 0 8px;flex-wrap:wrap}
+.hero .big{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.hero .sm{color:var(--subtext0);font-size:12.5px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;font-size:13.5px}
+.kv .k{color:var(--subtext0)}
+.kv .v{text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--surface0);color:var(--subtext1);text-transform:none;letter-spacing:0;white-space:nowrap}
+.pill.good{background:color-mix(in srgb,var(--green) 20%,var(--surface0));color:var(--green)}
+.pill.ok{background:color-mix(in srgb,var(--yellow) 22%,var(--surface0));color:var(--yellow)}
+.pill.bad{background:color-mix(in srgb,var(--red) 20%,var(--surface0));color:var(--red)}
+.hint{font-size:12.5px;color:var(--subtext0);margin-top:8px}
+.hint a{color:var(--mauve)}
+.vmrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+label.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:6px 0}
+.empty{color:var(--subtext0);text-align:center;padding:18px 8px;font-size:13px}
+
+:where(.card,dialog) :where(input:not([type=checkbox],[type=radio],[type=file],[type=range]),select,textarea){font:inherit;font-size:13.5px;background:var(--base);color:var(--text);border:1px solid var(--surface1);border-radius:9px;padding:6px 10px;outline:none;min-width:0}
+:where(.card,dialog) :where(input:not([type=checkbox],[type=radio],[type=file],[type=range]),select,textarea):focus{border-color:var(--mauve);box-shadow:0 0 0 3px color-mix(in srgb,var(--mauve) 25%,transparent)}
+input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--mauve)}
+
+/* dialer & keypad */
+.dial{display:flex;gap:8px;margin-top:4px}
+.dial input{flex:1;min-width:0}
+.keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.keypad button{font-size:17px;padding:8px}
+.keypad.big{max-width:260px;margin:10px auto 0}
+.keypad.big button{font-size:18px;padding:10px 0}
+
+/* call list */
+.calllist{margin-top:8px;max-height:360px;overflow:auto}
+.callrow{display:flex;gap:10px;align-items:flex-start;padding:7px 2px;border-bottom:1px solid var(--surface0)}
+.callrow:last-child{border-bottom:0}
+.cic{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--surface0);font-weight:700;flex:none;margin-top:1px}
+.cic.bad{color:var(--red)}.cic.good{color:var(--green)}.cic.ok{color:var(--yellow)}
+.cmid{flex:1;min-width:0}
+.cwho{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.csub{font-size:12px;color:var(--subtext0)}
+.cact{display:flex;gap:4px;flex:none}
+details.sip{margin-top:4px;font-size:11.5px;color:var(--subtext0)}
+details.sip summary{cursor:pointer}
+details.sip div{padding:1px 0;word-break:break-all}
+
+/* tables & audio */
+.tscroll{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--surface2) transparent}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+td,th{text-align:left;padding:5px 6px;border-bottom:1px solid var(--surface0);white-space:nowrap}
+th{color:var(--subtext0);font-weight:500;font-size:12px}
+audio{height:32px;max-width:220px;vertical-align:middle}
+
+/* sms list */
+.smslist{max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.smsitem{background:var(--crust);border-radius:10px;padding:8px 10px}
+.smshead{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--subtext0);margin-bottom:3px}
+.smshead b{color:var(--text);font-size:13px}
+.smstext{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px}
+
+/* floating call bar */
+#callbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:20;width:min(560px,calc(100% - 24px));background:var(--mantle);border:2px solid var(--green);border-radius:14px;box-shadow:0 8px 30px rgb(0 0 0 / .25);padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+#callbar[hidden]{display:none}
+#callbar.ringing{border-color:var(--peach);animation:ringpulse 1.2s infinite}
+@keyframes ringpulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--peach) 35%,transparent)}}
+#callbar .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#callbar .who{font-weight:700;font-size:16px}
+#callbar .st{color:var(--subtext0);font-size:12.5px}
+#callbar .sp{flex:1}
+#callbar button.ok{background:var(--green);border-color:var(--green);color:var(--base);font-weight:700}
+
+/* toasts & modal */
+#toasts{position:fixed;right:14px;bottom:14px;z-index:40;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
+.toast{pointer-events:auto;cursor:pointer;max-width:min(420px,calc(100vw - 28px));background:var(--mantle);color:var(--text);border:1px solid var(--surface1);border-left:4px solid var(--blue);border-radius:10px;padding:9px 13px;font-size:13.5px;box-shadow:var(--shadow);animation:toastin .2s ease-out;white-space:pre-line}
+.toast.good{border-left-color:var(--green)}.toast.bad{border-left-color:var(--red)}.toast.ok{border-left-color:var(--yellow)}
+.toast.out{opacity:0;transform:translateY(6px);transition:all .25s}
+@keyframes toastin{from{opacity:0;transform:translateY(8px)}}
+dialog.ask{border:1px solid var(--surface1);border-radius:14px;background:var(--mantle);color:var(--text);padding:18px 20px;max-width:min(460px,calc(100vw - 32px));box-shadow:var(--shadow)}
+dialog.ask::backdrop{background:rgba(0,0,0,.45)}
+dialog.ask .asktext{white-space:pre-line;font-size:14.5px;line-height:1.45;margin-bottom:14px}
+dialog.ask .actions{display:flex;gap:8px;justify-content:flex-end;margin:0}
+
+footer{color:var(--overlay1);font-size:12px;text-align:center;padding:8px 16px 24px}
+
+/* LuCI session expired / missing */
+#authbanner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:color-mix(in srgb,var(--red) 16%,var(--mantle));border-bottom:1px solid color-mix(in srgb,var(--red) 45%,var(--surface0));color:var(--text);font-size:13.5px}
+#authbanner[hidden]{display:none}
+#authbanner .lock{font-size:18px}
+#authbanner a{margin-left:auto;background:var(--red);color:var(--base);text-decoration:none;font-weight:600;padding:5px 12px;border-radius:8px;white-space:nowrap}
+#authbanner a:hover{filter:brightness(1.08)}
+
+@media (max-width:560px){
+  header{backdrop-filter:none;background:var(--mantle)}
+  .title{flex:1;min-width:0}
+  .chips{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="hwrap">
+    <div class="logo">🐹</div>
+    <div class="title"><h1 id="title">dongie</h1><div class="sub" id="subtitle">loading…</div></div>
+    <div class="chips" id="chips"></div>
+    <div class="hright">
+      <button class="ghost" id="themeBtn" title="Theme"></button>
+    </div>
+  </div>
+</header>
+
+<div id="authbanner" hidden>
+  <span class="lock">🔒</span>
+  <span><b>Not signed in to LuCI.</b> dongie-ims needs a LuCI session to reach its API.</span>
+  <a href="/cgi-bin/luci">Log in at /cgi-bin/luci ↗</a>
+</div>
+
+<div id="toasts"></div>
+<main>
+  <div class="grid" id="grid"></div>
+</main>
+<footer id="foot"></footer>
+<div id="callbar" hidden></div>
+
+<script>
+const API = "/cgi-bin/dongie";
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
+
+let hostName = location.hostname || "dongie";
+let BASE_TITLE = hostName;
+let ims = null, calls = [], msgs = [], vmData = null, sipData = null;
+let callSearch = "", callsShown = 25, padOpen = false, dialDraft = "";
+let pc = null, micStream = null, pcCallId = null, muted = false, keypadOpen = false;
+let toneKind = null, toneCtx = null, toneTimer = null;
+const remoteAudio = new Audio(); remoteAudio.autoplay = true;
+
+// ---------- theme ----------
+const THEMES = ["auto", "latte", "mocha"], TICON = {auto: "🌗", latte: "☀️", mocha: "🌙"};
+function getTheme() { try { return localStorage.getItem("dongie-theme") || "auto"; } catch (_) { return "auto"; } }
+function applyTheme(t) {
+  if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+  $("themeBtn").textContent = TICON[t]; $("themeBtn").title = "Theme: " + t + " (click to change)";
+  updateFooter();
+}
+$("themeBtn").onclick = () => { const t = THEMES[(THEMES.indexOf(getTheme()) + 1) % 3]; try { localStorage.setItem("dongie-theme", t); } catch (_) {} applyTheme(t); };
+applyTheme(getTheme());
+
+// ---------- helpers ----------
+function ago(unix) {
+  if (!unix) return "never";
+  const s = Math.max(0, Date.now() / 1000 - unix);
+  return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
+}
+function mmss(s) { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function accessName(a) { return a === "volte" ? "VoLTE" : a === "vowifi" ? "VoWiFi" : (a || "IMS"); }
+function pill(text, cls) { return el("span", "pill" + (cls ? " " + cls : ""), text); }
+function chip(label, val, cls) {
+  const c = el("span", "chip" + (cls ? " " + cls : ""));
+  if (label) c.appendChild(document.createTextNode(label + (val ? " " : "")));
+  if (val) c.appendChild(el("b", null, val));
+  return c;
+}
+function card(title, icon, acc, rightEl) {
+  const c = el("div", "card");
+  c.style.setProperty("--acc", "var(--" + (acc || "mauve") + ")");
+  const h = el("h2");
+  if (icon) h.appendChild(el("span", "ic", icon));
+  h.appendChild(document.createTextNode(title));
+  if (rightEl) { const r = el("span", "r"); r.appendChild(rightEl); h.appendChild(r); }
+  c.appendChild(h);
+  return c;
+}
+function kv(parent, rows) {
+  const d = el("div", "kv");
+  rows.forEach(([k, v, cls]) => {
+    if (v === undefined || v === null || v === "") return;
+    d.appendChild(el("div", "k", k));
+    d.appendChild(el("div", "v" + (cls ? " " + cls : ""), String(v)));
+  });
+  parent.appendChild(d);
+}
+function toast(msg, cls, ms) {
+  const t = el("div", "toast " + (cls || ""), String(msg)); $("toasts").appendChild(t);
+  const bye = () => { t.classList.add("out"); setTimeout(() => t.remove(), 250); };
+  t.onclick = bye; setTimeout(bye, ms || (cls === "bad" ? 9000 : 4000));
+}
+function askUser(text, yes, danger) {
+  return new Promise(res => {
+    const d = el("dialog", "ask"), p = el("div", "asktext", text), a = el("div", "actions");
+    const no = el("button", null, "Cancel"), ok = el("button", danger ? "end" : "pri", yes || "OK");
+    const done = v => { d.close(); d.remove(); res(v); };
+    no.onclick = () => done(false); ok.onclick = () => done(true);
+    d.oncancel = e => { e.preventDefault(); done(false); };
+    a.appendChild(no); a.appendChild(ok); d.appendChild(p); d.appendChild(a);
+    document.body.appendChild(d); d.showModal(); ok.focus();
+  });
+}
+
+function authRequired() { const b = $("authbanner"); if (b) b.hidden = false; }
+function authOK() { const b = $("authbanner"); if (b) b.hidden = true; }
+
+async function api(path, opt = {}) {
+  opt.headers = Object.assign({}, opt.headers || {});
+  if (opt.json !== undefined) { opt.body = JSON.stringify(opt.json); opt.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(API + path, opt);
+  let body = null; try { body = await r.json(); } catch (_) {}
+  if (r.status === 401) { authRequired(); throw new Error((body && body.error) || "authentication required"); }
+  if (r.ok) authOK();
+  if (!r.ok) throw new Error((body && body.error) || ("HTTP " + r.status));
+  return body;
+}
+
+const wavCache = new Map();
+async function wavUrl(path) {
+  if (wavCache.has(path)) return wavCache.get(path);
+  const r = await fetch(API + path);
+  if (r.status === 401) { authRequired(); throw new Error("authentication required"); }
+  if (!r.ok) { let m = "HTTP " + r.status; try { m = (await r.json()).error || m; } catch (_) {} throw new Error(m); }
+  authOK();
+  const u = URL.createObjectURL(await r.blob());
+  if (wavCache.size >= 20) { const [k, old] = wavCache.entries().next().value; URL.revokeObjectURL(old); wavCache.delete(k); }
+  wavCache.set(path, u);
+  return u;
+}
+function wavPlayer(path) {
+  const b = el("button", "small", "▶ Play"); b.title = "Load and play";
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = "…";
+    try { const a = el("audio"); a.controls = true; a.src = await wavUrl(path); b.replaceWith(a); a.play().catch(() => {}); }
+    catch (e) { b.disabled = false; b.textContent = "▶ Play"; toast(e.message, "bad"); }
+  };
+  return b;
+}
+async function wavDownload(path, name) {
+  try { const a = document.createElement("a"); a.href = await wavUrl(path); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+  catch (e) { toast(e.message, "bad"); }
+}
+
+// ---------- ringtones (per-browser, from upstream dongie-rs) ----------
+const RINGTONES = {
+  classic: {name: "Classic phone", every: 3000, notes: [[0, .4, [440, 480], "sine"], [.6, .4, [440, 480], "sine"]]},
+  bell: {name: "Old bell", every: 3000, notes: Array.from({length: 24}, (_, i) => [i * .05, .045, [1318, 1568], "square"])},
+  marimba: {name: "Marimba", every: 2600, notes: [[0, .5, 659, "triangle", 1], [.18, .5, 784, "triangle", 1], [.36, .5, 988, "triangle", 1], [.54, .8, 1319, "triangle", 1], [.9, .5, 988, "triangle", 1], [1.08, .9, 784, "triangle", 1]]},
+  chime: {name: "Soft chime", every: 3200, notes: [[0, 1.4, 1047, "sine", 1], [.45, 1.6, 784, "sine", 1]]},
+  arcade: {name: "Arcade", every: 2000, notes: [[0, .09, 523, "square"], [.1, .09, 659, "square"], [.2, .09, 784, "square"], [.3, .09, 1047, "square"], [.4, .09, 784, "square"], [.5, .18, 1047, "square"]]},
+  beep: {name: "Plain beep", every: 1100, notes: [[0, .35, 880, "sine"]]},
+  file: {name: "My own sound file"},
+  silent: {name: "Silent (only the call bar)"},
+};
+const ring = {tone: "classic", vol: 60, vibrate: true, notify: false};
+try { Object.assign(ring, JSON.parse(localStorage.getItem("dongie-ring") || "{}")); } catch (_) {}
+if (!RINGTONES[ring.tone]) ring.tone = "classic";
+function saveRing() { try { localStorage.setItem("dongie-ring", JSON.stringify(ring)); } catch (_) {} }
+function ringDb(mode, fn) {
+  return new Promise((res, rej) => {
+    const o = indexedDB.open("dongie", 1);
+    o.onupgradeneeded = () => o.result.createObjectStore("kv");
+    o.onerror = () => rej(o.error);
+    o.onsuccess = () => { const tx = o.result.transaction("kv", mode), r = fn(tx.objectStore("kv")); tx.oncomplete = () => res(r.result); tx.onerror = () => rej(tx.error); };
+  });
+}
+let ringFileUrl = null, ringAudio = null, ringVib = null;
+async function ringFile() { if (!ringFileUrl) { const b = await ringDb("readonly", s => s.get("ringtone")).catch(() => null); if (b) ringFileUrl = URL.createObjectURL(b); } return ringFileUrl; }
+function playNotes(ctx, tone, vol) {
+  const t0 = ctx.currentTime + .02;
+  tone.notes.forEach(([at, len, f, wave, fade]) => (Array.isArray(f) ? f : [f]).forEach(hz => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), peak = vol * (wave === "square" ? .35 : 1) / (Array.isArray(f) ? f.length : 1);
+    o.type = wave || "sine"; o.frequency.value = hz;
+    g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(peak, t0 + at + .008);
+    if (fade) g.gain.exponentialRampToValueAtTime(.0001, t0 + at + len); else { g.gain.setValueAtTime(peak, t0 + at + len - .015); g.gain.linearRampToValueAtTime(0, t0 + at + len); }
+    o.connect(g); g.connect(ctx.destination); o.start(t0 + at); o.stop(t0 + at + len + .02);
+  }));
+}
+async function startRing(preview) {
+  stopRing();
+  const vol = Math.max(0, Math.min(100, ring.vol)) / 100;
+  if (ring.vibrate && !preview && navigator.vibrate) { const v = () => navigator.vibrate([400, 200, 400]); v(); ringVib = setInterval(v, 3000); }
+  if (ring.tone === "silent" || vol === 0) return;
+  if (ring.tone === "file") {
+    const url = await ringFile(); if (!url) { if (preview) toast("No sound file chosen yet", "bad"); return; }
+    ringAudio = new Audio(url); ringAudio.loop = !preview; ringAudio.volume = vol; ringAudio.play().catch(() => {});
+    if (preview) setTimeout(() => { if (toneKind !== "ring") stopRing(); }, 6000);
+    return;
+  }
+  try { toneCtx = new AudioContext(); } catch (_) { return; }
+  const tone = RINGTONES[ring.tone], go = () => { if (toneCtx) playNotes(toneCtx, tone, vol * .5); };
+  go(); if (preview) setTimeout(() => { if (toneKind !== "ring") stopRing(); }, tone.every); else toneTimer = setInterval(go, tone.every);
+}
+function stopRing() {
+  clearInterval(toneTimer); toneTimer = null; clearInterval(ringVib); ringVib = null; if (navigator.vibrate) navigator.vibrate(0);
+  if (ringAudio) { ringAudio.pause(); ringAudio = null; }
+  if (toneCtx) { toneCtx.close().catch(() => {}); toneCtx = null; }
+}
+function notifyUser(title, body, tag) {
+  if (!ring.notify || !document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+  try { const n = new Notification(title, {body, tag}); n.onclick = () => { window.focus(); n.close(); }; } catch (_) {}
+}
+
+// ---------- WebRTC calls ----------
+const CALL_CLS = {answered: "good", voicemail: "ok", ringing: "ok", dialing: "ok", missed: "bad", rejected: "bad", failed: "bad"};
+function callsSupported() { return window.isSecureContext && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && !!window.RTCPeerConnection; }
+function startTone(kind) {
+  if (toneKind === kind) return; stopTone(); toneKind = kind;
+  if (kind === "ring") { startRing(false); return; }
+  try { toneCtx = new AudioContext(); } catch (_) { return; }
+  const beep = () => {
+    if (!toneCtx) return;
+    const o = toneCtx.createOscillator(), g = toneCtx.createGain();
+    o.frequency.value = 425; g.gain.value = 0.06;
+    o.connect(g); g.connect(toneCtx.destination); o.start(); o.stop(toneCtx.currentTime + 1.5);
+  };
+  beep(); toneTimer = setInterval(beep, 4500);
+}
+function stopTone() { toneKind = null; stopRing(); }
+async function makeOffer() {
+  micStream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+  pc = new RTCPeerConnection({iceServers: []});
+  micStream.getTracks().forEach(t => pc.addTrack(t, micStream));
+  const tr = pc.getTransceivers()[0];
+  try { const g = RTCRtpReceiver.getCapabilities("audio").codecs.filter(c => /g722/i.test(c.mimeType)); if (g.length && tr.setCodecPreferences) tr.setCodecPreferences(g); } catch (_) {}
+  pc.ontrack = e => { remoteAudio.srcObject = e.streams[0] || new MediaStream([e.track]); remoteAudio.play().catch(() => {}); };
+  pc.onconnectionstatechange = () => { if (pc && ["failed", "closed"].includes(pc.connectionState)) endLocal(); else renderCallBar(); };
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(res => {
+    if (pc.iceGatheringState === "complete") return res();
+    const t = setTimeout(res, 2500);
+    pc.addEventListener("icegatheringstatechange", () => { if (pc && pc.iceGatheringState === "complete") { clearTimeout(t); res(); } });
+  });
+  return pc.localDescription.sdp;
+}
+function endLocal() {
+  if (pc) { try { pc.close(); } catch (_) {} }
+  pc = null; pcCallId = null; muted = false; keypadOpen = false;
+  if (micStream) micStream.getTracks().forEach(t => t.stop());
+  micStream = null; remoteAudio.srcObject = null; stopTone(); renderCallBar(); render();
+}
+async function answerCall(id) {
+  pcCallId = id; stopTone(); renderCallBar();
+  try {
+    const sdp = await makeOffer(); renderCallBar();
+    const r = await api("/v1/calls/" + id + "/answer", {method: "POST", json: {sdp}});
+    await pc.setRemoteDescription({type: "answer", sdp: r.sdp});
+  } catch (e) { endLocal(); toast("Answer failed: " + e.message, "bad"); }
+  loadCalls(true);
+}
+async function dialNumber(to) {
+  if (!await askUser("Call " + to + " from the SIM?\nOutgoing calls are charged to the SIM.", "📞 Call")) return;
+  try {
+    const sdp = await makeOffer(); pcCallId = -1; renderCallBar();
+    const r = await api("/v1/dial", {method: "POST", json: {to, sdp}});
+    pcCallId = r.id; await pc.setRemoteDescription({type: "answer", sdp: r.sdp}); startTone("ringback"); dialDraft = "";
+  } catch (e) { endLocal(); toast("Call failed: " + e.message, "bad"); }
+  loadCalls(true);
+}
+async function hangupCall(id) {
+  try { await api("/v1/calls/" + id + "/hangup", {method: "POST", json: {}}); } catch (_) {}
+  if (id === pcCallId) endLocal();
+  loadCalls(true);
+}
+function toggleMute() { muted = !muted; if (micStream) micStream.getAudioTracks().forEach(t => t.enabled = !muted); renderCallBar(); }
+
+function renderCallBar() {
+  const bar = $("callbar");
+  const live = calls.filter(c => !c.ended);
+  const mine = pcCallId != null ? calls.find(c => c.id === pcCallId) : null;
+  if (mine && mine.ended) { endLocal(); return; }
+  const active = mine || live.find(c => c.result === "answered" || c.result === "dialing");
+  const ringing = live.find(c => c.dir === "in" && c.result === "ringing" && c.id !== pcCallId);
+  bar.textContent = ""; bar.className = "";
+  if (!active && !ringing && pcCallId == null) { bar.hidden = true; if (toneKind === "ring") stopTone(); document.title = BASE_TITLE; return; }
+  bar.hidden = false;
+  if (active || pcCallId != null) {
+    const c = active || {id: pcCallId, from: "…", result: "dialing", dir: "out"};
+    const own = pcCallId != null && (c.id === pcCallId || pcCallId === -1);
+    if (toneKind && !(own && c.dir === "out" && c.result !== "answered" && toneKind === "ringback")) stopTone();
+    const row = el("div", "row"), info = el("div");
+    info.appendChild(el("div", "who", (c.dir === "out" ? "↗ " : "↙ ") + (c.from || "unknown")));
+    const secs = c.answered_at ? Math.max(0, Math.round(Date.now() / 1000 - c.answered_at)) : 0;
+    const st = c.result === "answered"
+      ? "🟢 " + mmss(secs) + (c.codec ? " · " + c.codec : "") + (pc ? " · " + pc.connectionState : "")
+      : c.dir === "out" ? "calling…" : "connecting…";
+    info.appendChild(el("div", "st", own ? st : st + (c.phone ? " · in phone app (" + c.phone + ")" : " · on another device")));
+    row.appendChild(info); row.appendChild(el("span", "sp"));
+    if (own) {
+      const m = el("button", null, muted ? "🔇 Unmute" : "🎙 Mute"); m.onclick = toggleMute; row.appendChild(m);
+      const k = el("button", null, "⌨"); k.title = "Keypad (DTMF)"; k.onclick = () => { keypadOpen = !keypadOpen; renderCallBar(); }; row.appendChild(k);
+    }
+    const h = el("button", "end", "Hang up"); h.onclick = () => hangupCall(c.id); row.appendChild(h);
+    bar.appendChild(row);
+    if (own && keypadOpen && c.result === "answered") {
+      const kp = el("div", "keypad");
+      "123456789*0#".split("").forEach(d => {
+        const b = el("button", null, d);
+        b.onclick = () => api("/v1/calls/" + c.id + "/dtmf", {method: "POST", json: {digits: d}}).catch(e => toast(e.message, "bad"));
+        kp.appendChild(b);
+      });
+      bar.appendChild(kp);
+    }
+    document.title = "📞 " + (c.from || "call") + " · " + BASE_TITLE;
+    return;
+  }
+  bar.className = "ringing";
+  const row = el("div", "row"), info = el("div");
+  info.appendChild(el("div", "who", "📞 " + (ringing.from || "unknown number")));
+  info.appendChild(el("div", "st", "incoming call" + (ringing.codecs && ringing.codecs.includes("AMR-WB") ? " · HD" : "")));
+  row.appendChild(info); row.appendChild(el("span", "sp"));
+  const a = el("button", "ok", "Answer"); a.onclick = () => answerCall(ringing.id);
+  if (!callsSupported()) { a.disabled = true; a.title = "needs HTTPS (microphone)"; }
+  const rj = el("button", "end", "Reject"); rj.onclick = () => hangupCall(ringing.id);
+  row.appendChild(a); row.appendChild(rj); bar.appendChild(row);
+  document.title = "📞 Incoming call · " + BASE_TITLE;
+  startTone("ring");
+  if (renderCallBar.told !== ringing.id) { renderCallBar.told = ringing.id; notifyUser("📞 Incoming call on " + hostName, ringing.from || "Hidden number", "call-" + ringing.id); }
+}
+
+// ---------- render ----------
+const SIP_HEADERS = ["P-Asserted-Identity","Remote-Party-ID","From","To","Diversion","History-Info",
+  "P-Charging-Vector","P-Charging-Function-Addresses","Via","Route","Require","Supported",
+  "Session-Expires","Contact","Server","User-Agent","Reason","Alert-Info","Call-Info"];
+
+function sipDetailsEl(h) {
+  const det = el("details", "sip");
+  det.appendChild(el("summary", null, "SIP INVITE headers"));
+  SIP_HEADERS.filter(n => h[n]).forEach(n => {
+    const d = el("div"); d.appendChild(el("b", null, n + ": "));
+    d.appendChild(document.createTextNode(h[n].map(String).join(" | ")));
+    det.appendChild(d);
+  });
+  const rest = Object.keys(h).filter(n => !SIP_HEADERS.includes(n));
+  if (rest.length) det.appendChild(el("div", "mut", "other: " + rest.join(", ")));
+  return det;
+}
+
+function updateTitle(hn) {
+  hostName = hn || location.hostname || "dongie";
+  const nextBase = hostName + " — dongie";
+  if (document.title === BASE_TITLE || document.title === "dongie") document.title = nextBase;
+  BASE_TITLE = nextBase;
+  $("title").textContent = hostName;
+}
+
+function updateFooter() {
+  const parts = ["dongie-ims" + (ims && ims.version ? " v" + ims.version : ""), hostName, "Catppuccin " + (document.documentElement.getAttribute("data-theme") || "auto")];
+  $("foot").textContent = parts.join(" · ");
+}
+
+function renderHeader() {
+  $("title").textContent = hostName;
+  const subParts = [];
+  if (ims && ims.msisdn) subParts.push(ims.msisdn);
+  if (ims && ims.sim) subParts.push("SIM " + ims.sim);
+  subParts.push(new Date().toLocaleTimeString());
+  $("subtitle").textContent = subParts.join(" · ");
+  const ch = $("chips"); ch.textContent = "";
+  if (ims) {
+    ch.appendChild(chip(accessName(ims.access), ims.registered ? "registered" : (ims.status || "offline"), ims.registered ? "good" : (ims.status === "connecting" || ims.status === "reconnecting" ? "ok" : "bad")));
+    if (ims.active_calls) ch.appendChild(chip("📞", ims.active_calls + " active", "ok"));
+  }
+  if (sipData && sipData.enabled) {
+    const n = (sipData.apps || []).length;
+    ch.appendChild(chip("SIP", n ? n + " app" + (n === 1 ? "" : "s") : (sipData.listening ? "port " + sipData.port : "off"), n ? "good" : ""));
+  }
+  if (vmData && (vmData.voicemail || []).length) {
+    const n = vmData.voicemail.length;
+    ch.appendChild(chip("📼", n + " voicemail" + (n === 1 ? "" : "s"), "ok"));
+  }
+  updateFooter();
+}
+
+function userTyping() {
+  const a = document.activeElement;
+  return a && $("grid").contains(a) && /^(INPUT|SELECT|TEXTAREA|AUDIO)$/.test(a.tagName) && a.type !== "checkbox" && a.type !== "range";
+}
+
+function render() {
+  renderHeader();
+  if (userTyping()) return;
+  const g = $("grid"); g.textContent = "";
+
+  // 1. Phone / Dialer card
+  const i = ims || {};
+  const dc = card("Phone", "📞", "green", pill(i.registered ? accessName(i.access) + " ready" : (i.status || "offline"), i.registered ? "good" : "bad"));
+  if (callsSupported()) {
+    const d = el("div", "dial"), inp = el("input");
+    inp.placeholder = "+34…"; inp.inputMode = "tel"; inp.id = "dialTo"; inp.value = dialDraft;
+    inp.oninput = () => { dialDraft = inp.value; };
+    const b = el("button", "pri", "📞 Call"); b.disabled = !i.registered || pcCallId != null;
+    const go2 = () => { const to = inp.value.trim().replace(/[\s()-]/g, ""); if (to) dialNumber(to); };
+    b.onclick = go2; inp.onkeydown = e => { if (e.key === "Enter") go2(); };
+    const kb = el("button", null, "⌨"); kb.title = "Keypad"; kb.onclick = () => { padOpen = !padOpen; render(); };
+    d.appendChild(inp); d.appendChild(kb); d.appendChild(b); dc.appendChild(d);
+    if (padOpen) {
+      const kp = el("div", "keypad big");
+      "123456789*0#".split("").forEach(k => { const x = el("button", null, k); x.onclick = () => { dialDraft += k; render(); }; kp.appendChild(x); });
+      const plus = el("button", null, "+"); plus.onclick = () => { dialDraft += "+"; render(); }; kp.appendChild(plus);
+      const bs = el("button", null, "⌫"); bs.onclick = () => { dialDraft = dialDraft.slice(0, -1); render(); }; kp.appendChild(bs);
+      const cl = el("button", null, "clear"); cl.onclick = () => { dialDraft = ""; render(); }; kp.appendChild(cl);
+      dc.appendChild(kp);
+    }
+    dc.appendChild(el("div", "hint", "Calls use this browser's microphone and speaker. Outgoing calls are charged to the SIM."));
+  } else {
+    const h = el("div", "hint");
+    h.appendChild(document.createTextNode("Calling in the browser needs HTTPS (for microphone access). "));
+    const a = el("a", null, "Open https://" + location.host + location.pathname);
+    a.href = "https://" + location.host + location.pathname;
+    h.appendChild(a);
+    dc.appendChild(h);
+  }
+  if (ims && !ims.registered) dc.appendChild(el("div", "hint bad", "⚠ Not registered on IMS" + (ims.last_error ? ": " + ims.last_error : "")));
+  g.appendChild(dc);
+
+  // 2. IMS Status card
+  const sc = card("Calls (IMS)", "📡", "mauve", ims ? pill(i.registered ? "registered" : (i.status || "down"), i.registered ? "good" : (i.status === "connecting" || i.status === "reconnecting" ? "ok" : "bad")) : null);
+  if (!ims) {
+    sc.appendChild(el("div", "empty", "Loading IMS status…"));
+  } else {
+    const hr = el("div", "hero");
+    hr.appendChild(el("span", "big " + (i.registered ? "good" : "bad"), i.registered ? accessName(i.access) : "offline"));
+    hr.appendChild(el("span", "sm", i.registered ? ("mode " + (i.mode || "—") + " · since " + ago(i.since).replace(" ago", "")) : (i.last_error_at ? "last error " + ago(i.last_error_at) : "")));
+    sc.appendChild(hr);
+    kv(sc, [
+      ["Number", i.msisdn],
+      ["Registrations", String(i.registrations ?? 0)],
+      ["Incoming calls", i.on_call === "reject" ? "rejected (busy)" : "ring · browser or phone app"],
+      ["Inner IP", i.inner_ip],
+      ["P-CSCF", (i.pcscf && i.pcscf.length) ? i.pcscf.join(", ") : undefined],
+      ["SIM", i.sim],
+      ["Active calls", String(i.active_calls ?? 0)],
+      ["Last error", i.last_error, "bad"],
+      ["dongie-ims", i.version ? "v" + i.version : undefined],
+    ]);
+  }
+  g.appendChild(sc);
+
+  // 3. Call history card
+  const hc = card("Call history", "🕘", "blue", calls.length ? pill(calls.length + " in RAM") : null);
+  if (!calls.length) {
+    hc.appendChild(el("div", "empty", "No calls yet 🐹 (call log is kept in RAM)"));
+  } else {
+    const s = el("input"); s.type = "search"; s.placeholder = "Search number…"; s.value = callSearch; s.style.width = "100%";
+    s.oninput = () => { callSearch = s.value; callsShown = 25; drawCalls(); };
+    hc.appendChild(s);
+    const list = el("div", "calllist"); hc.appendChild(list);
+    const drawCalls = () => {
+      list.textContent = "";
+      const q = callSearch.trim().toLowerCase();
+      const hit = calls.filter(x => !q || (x.from || "").toLowerCase().includes(q));
+      if (!hit.length) { list.appendChild(el("div", "empty", "Nothing found.")); return; }
+      hit.slice(0, callsShown).forEach(x => {
+        const r = el("div", "callrow");
+        const ic = el("span", "cic " + (CALL_CLS[x.result] || ""), x.dir === "out" ? "↗" : x.result === "voicemail" ? "📼" : "↙");
+        const mid = el("div", "cmid");
+        mid.appendChild(el("div", "cwho", x.from || "Hidden number"));
+        const vmTxt = x.result === "voicemail" ? (x.voicemail ? "voicemail " + mmss(x.voicemail_secs) : "voicemail, no message") : null;
+        const durTxt = x.ended && x.ended_at && x.result === "answered" && x.answered_at ? " · " + mmss(x.ended_at - x.answered_at) : "";
+        mid.appendChild(el("div", "csub",
+          new Date(x.at * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) +
+          " · " + (vmTxt || x.result || x.state || "—") + durTxt +
+          (x.phone ? " · 📱 " + x.phone : "") + (x.codec ? " · " + x.codec : "")));
+        if (x.cause) mid.appendChild(el("div", "csub bad", x.cause));
+        if (x.sip_headers) mid.appendChild(sipDetailsEl(x.sip_headers));
+        r.appendChild(ic); r.appendChild(mid);
+        const act = el("div", "cact");
+        if (!x.ended && x.result === "ringing") {
+          const b = el("button", "small danger", "✋ Reject");
+          b.onclick = async () => { b.disabled = true; try { await api("/v1/calls/" + x.id + "/reject", {method: "POST"}); await loadCalls(true); } catch (e) { toast("Reject failed: " + e.message, "bad"); b.disabled = false; } };
+          act.appendChild(b);
+        } else if (x.from) {
+          const cb = el("button", "small", "📞"); cb.title = "Call back";
+          cb.disabled = !i.registered || pcCallId != null || !callsSupported();
+          cb.onclick = () => dialNumber(x.from);
+          act.appendChild(cb);
+        }
+        r.appendChild(act); list.appendChild(r);
+      });
+      if (hit.length > callsShown) {
+        const m = el("button", "small", "Show " + Math.min(25, hit.length - callsShown) + " more");
+        m.style.marginTop = "8px";
+        m.onclick = () => { callsShown += 25; drawCalls(); };
+        list.appendChild(m);
+      }
+    };
+    drawCalls();
+  }
+  g.appendChild(hc);
+
+  // 4. Voicemail card
+  const vmc = vmData && vmData.config ? vmData.config : {};
+  const vmList = (vmData && vmData.voicemail) || [];
+  const vmPill = vmc.mode === "now" ? pill("takes every call", "good")
+    : vmc.mode === "delay" ? pill("after " + (vmc.delay_secs || 20) + " s", "good")
+    : pill("off");
+  const vc = card("Voicemail", "📼", "peach", vmPill);
+  if (vmData) {
+    kv(vc, [
+      ["Mode", vmc.mode || "off"],
+      ["Greeting", vmc.greeting || "beep"],
+      ["Max length", vmc.max_secs ? vmc.max_secs + " s" : undefined],
+      ["Storage", vmc.persist ? "flash (persistent)" : "RAM only"],
+    ]);
+    if (vmc.greeting === "modem" || vmc.greeting === "fax") {
+      const rm = el("div", "vmrow");
+      rm.appendChild(el("span", "small mut", "Preview greeting:"));
+      rm.appendChild(wavPlayer("/v1/greeting/" + vmc.greeting));
+      vc.appendChild(rm);
+    }
+    if (vmList.length) {
+      const tw = el("div", "tscroll"), t = el("table"), hr = el("tr");
+      ["When", "From", "Len", "", "", ""].forEach(x => hr.appendChild(el("th", null, x))); t.appendChild(hr);
+      vmList.forEach(v => {
+        const r = el("tr");
+        r.appendChild(el("td", null, new Date(v.at * 1000).toLocaleString([], {dateStyle: "short", timeStyle: "short"})));
+        r.appendChild(el("td", null, v.from || "unknown"));
+        r.appendChild(el("td", null, mmss(v.secs)));
+        const pc2 = el("td"); pc2.appendChild(wavPlayer("/v1/voicemail/" + v.id + ".wav")); r.appendChild(pc2);
+        const lc = el("td"), dl = el("button", "small", "⬇"); dl.title = "Download WAV";
+        dl.onclick = () => {
+          const at = new Date(v.at * 1000), p2 = n => String(n).padStart(2, "0");
+          wavDownload("/v1/voicemail/" + v.id + ".wav",
+            "voicemail-" + at.getFullYear() + p2(at.getMonth() + 1) + p2(at.getDate()) + "-" + p2(at.getHours()) + p2(at.getMinutes()) + "-" + String(v.from || "unknown").replace(/[^0-9A-Za-z+]/g, "") + ".wav");
+        };
+        lc.appendChild(dl); r.appendChild(lc);
+        const dc2 = el("td"), del = el("button", "small danger", "🗑"); del.title = "Delete";
+        del.onclick = async () => {
+          if (!await askUser("Delete this voicemail?", "Delete", true)) return;
+          try { await api("/v1/voicemail/" + v.id, {method: "DELETE"}); toast("Voicemail deleted", "good"); await loadVm(true); }
+          catch (e) { toast(e.message, "bad"); }
+        };
+        dc2.appendChild(del); r.appendChild(dc2); t.appendChild(r);
+      });
+      tw.appendChild(t); vc.appendChild(tw);
+    } else {
+      vc.appendChild(el("div", "empty", "No voicemails."));
+    }
+  } else {
+    vc.appendChild(el("div", "empty", "Loading…"));
+  }
+  g.appendChild(vc);
+
+  // 5. IMS SMS Inbox card
+  const mc = card("SMS (IMS)", "💬", "sapphire", msgs.length ? pill(msgs.length + " received", "good") : null);
+  if (!msgs.length) {
+    mc.appendChild(el("div", "empty", "No IMS SMS received yet."));
+  } else {
+    const sl = el("div", "smslist");
+    msgs.slice().reverse().forEach(m => {
+      const it = el("div", "smsitem"), hd = el("div", "smshead");
+      hd.appendChild(el("b", null, m.from || "unknown"));
+      hd.appendChild(el("span", null, new Date(m.at * 1000).toLocaleString([], {dateStyle: "short", timeStyle: "short"})));
+      it.appendChild(hd);
+      it.appendChild(el("div", "smstext", m.text || ""));
+      sl.appendChild(it);
+    });
+    mc.appendChild(sl);
+  }
+  g.appendChild(mc);
+
+  // 6. Phone apps (SIP) status card
+  const apps = (sipData && sipData.apps) || [];
+  const sipPill = !sipData ? null
+    : !sipData.enabled ? pill("off")
+    : sipData.listening ? pill("port " + sipData.port + (apps.length ? " · " + apps.length + " app" + (apps.length === 1 ? "" : "s") : ""), "good")
+    : pill(sipData.error ? "error" : "starting…", sipData.error ? "bad" : "ok");
+  const pc2 = card("Phone apps (SIP)", "📱", "teal", sipPill);
+  if (!sipData) {
+    pc2.appendChild(el("div", "empty", "Loading…"));
+  } else {
+    kv(pc2, [
+      ["Server", sipData.enabled ? (sipData.listening ? "listening on port " + sipData.port : (sipData.error || "not listening")) : "disabled"],
+      ["Active SIP call", sipData.call_user || undefined],
+    ]);
+    if (apps.length) {
+      const tw = el("div", "tscroll"), t = el("table"), hr = el("tr");
+      ["User", "App", "Address", "Expires"].forEach(x => hr.appendChild(el("th", null, x))); t.appendChild(hr);
+      apps.forEach(a => {
+        const r = el("tr");
+        r.appendChild(el("td", null, a.user + (sipData.call_user === a.user ? " 📞" : "")));
+        r.appendChild(el("td", null, ((a.agent || "app").split(/[\s/]/)[0].slice(0, 24) || "app")));
+        r.appendChild(el("td", "mono", a.addr + " · " + a.transport));
+        r.appendChild(el("td", null, Math.max(1, Math.round((a.expires || 0) / 60)) + " min"));
+        t.appendChild(r);
+      });
+      tw.appendChild(t); pc2.appendChild(tw);
+    } else {
+      pc2.appendChild(el("div", "empty", sipData.enabled ? "No SIP apps registered right now." : "SIP server is turned off."));
+    }
+  }
+  g.appendChild(pc2);
+
+  // 7. Ringing in this browser card
+  const rc = card("Ringing in this browser", "🔔", "yellow");
+  const r1 = el("div", "vmrow"), sel = el("select");
+  Object.entries(RINGTONES).forEach(([k, t]) => { const o = el("option", null, t.name); o.value = k; o.selected = ring.tone === k; sel.appendChild(o); });
+  sel.onchange = () => { ring.tone = sel.value; saveRing(); render(); startRing(true); };
+  const pv = el("button", null, "▶ Listen"); pv.onclick = () => startRing(true);
+  r1.appendChild(el("span", "small", "Ringtone")); r1.appendChild(sel); r1.appendChild(pv); rc.appendChild(r1);
+  if (ring.tone === "file") {
+    const r = el("div", "vmrow"), up = el("input"); up.type = "file"; up.accept = "audio/*"; up.style.display = "none";
+    up.onchange = async () => {
+      const f = up.files[0]; if (!f) return;
+      if (f.size > 3 << 20) { toast("File larger than 3 MB; choose a shorter sound", "bad"); return; }
+      try { await ringDb("readwrite", s => s.put(f, "ringtone")); if (ringFileUrl) URL.revokeObjectURL(ringFileUrl); ringFileUrl = null; toast("Sound saved in this browser ✓", "good"); startRing(true); }
+      catch (e) { toast("Saving sound failed: " + e.message, "bad"); }
+    };
+    const b = el("button", null, "Choose sound file…"); b.onclick = () => up.click();
+    r.appendChild(up); r.appendChild(b); r.appendChild(el("span", "mut small", "up to 3 MB; loops while ringing"));
+    rc.appendChild(r);
+  }
+  const r2 = el("div", "vmrow"), vol = el("input"); vol.type = "range"; vol.min = 0; vol.max = 100; vol.value = ring.vol; vol.style.flex = "1";
+  vol.onchange = () => { ring.vol = +vol.value; saveRing(); startRing(true); };
+  r2.appendChild(el("span", "small", "Volume")); r2.appendChild(vol); rc.appendChild(r2);
+  const chk = (label, key, on) => {
+    const l = el("label", "chk"), cb = el("input"); cb.type = "checkbox"; cb.checked = !!ring[key];
+    cb.onchange = () => { ring[key] = cb.checked; saveRing(); if (on) on(cb); };
+    l.appendChild(cb); l.appendChild(el("span", null, label)); rc.appendChild(l);
+  };
+  if (navigator.vibrate) chk("Vibrate (phones)", "vibrate");
+  const canNotify = "Notification" in window && window.isSecureContext;
+  if (canNotify) chk("Background notifications for incoming calls and SMS", "notify", async cb => {
+    if (!cb.checked) return;
+    const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    if (p !== "granted") { ring.notify = false; saveRing(); cb.checked = false; toast("Browser denied notification permission", "bad"); }
+  });
+  rc.appendChild(el("div", "hint", "Kept in this browser only. Browsers play audio only after you interact with the page once" + (canNotify ? "." : "; notifications require HTTPS.")));
+  g.appendChild(rc);
+}
+
+// ---------- data loaders ----------
+async function loadMeta() {
+  try {
+    const r = await api("/meta");
+    if (r && r.hostname) updateTitle(r.hostname);
+  } catch (_) {
+    updateTitle(location.hostname || "dongie");
+  }
+}
+async function loadStatus(force) {
+  try {
+    const r = await api("/v1/status"), key = JSON.stringify(r);
+    ims = r;
+    if (key !== loadStatus.key || force) { loadStatus.key = key; render(); } else renderHeader();
+  } catch (e) { $("subtitle").textContent = "⚠ " + e.message; }
+}
+async function loadCalls(force) {
+  try {
+    const r = await api("/v1/calls"), list = r.calls || [];
+    const key = JSON.stringify(list.map(x => [x.id, x.result, x.state, x.ended, x.codec]));
+    calls = list;
+    renderCallBar();
+    if (key !== loadCalls.key || force) { loadCalls.key = key; render(); }
+  } catch (_) {}
+}
+async function loadMsgs(force) {
+  try {
+    const r = await api("/v1/messages"), list = r.messages || [];
+    const key = JSON.stringify(list.map(m => m.id));
+    const lastId = Math.max(0, ...list.map(m => m.id || 0));
+    if (loadMsgs.last != null && lastId > loadMsgs.last) {
+      const m = list.find(x => x.id === lastId);
+      if (m) notifyUser("💬 SMS on " + hostName + " from " + (m.from || "unknown"), (m.text || "").slice(0, 120), "sms-" + m.id);
+    }
+    loadMsgs.last = lastId;
+    msgs = list;
+    if (key !== loadMsgs.key || force) { loadMsgs.key = key; render(); }
+  } catch (_) {}
+}
+async function loadVm(force) {
+  try {
+    const r = await api("/v1/voicemail"), key = JSON.stringify(r);
+    vmData = r;
+    if (key !== loadVm.key || force) { loadVm.key = key; render(); }
+  } catch (_) {}
+}
+async function loadSip(force) {
+  try {
+    const r = await api("/v1/sip"), key = JSON.stringify(r);
+    sipData = r;
+    if (key !== loadSip.key || force) { loadSip.key = key; render(); }
+  } catch (_) {}
+}
+
+(async () => {
+  await loadMeta();
+  await Promise.all([loadStatus(true), loadCalls(true), loadMsgs(true), loadVm(true), loadSip(true)]);
+  const away = () => document.hidden;
+  const liveCall = () => pcCallId != null || calls.some(c => !c.ended);
+  let callTick = 0, msgTick = 0;
+  setInterval(() => { if (!away()) loadStatus(false); }, 5000);
+  setInterval(() => { ++callTick; if (liveCall() || callTick % (away() ? 5 : 2) === 0) loadCalls(false); }, 2000);
+  setInterval(() => { if (!away() || ++msgTick % 6 === 0) loadMsgs(false); }, 5000);
+  setInterval(() => { if (!away()) { loadVm(false); loadSip(false); } }, 10000);
+  setInterval(() => { if (pcCallId != null) renderCallBar(); }, 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (away()) return;
+    loadStatus(true); loadCalls(true); loadMsgs(true); loadVm(true); loadSip(true);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# procd init for dongie-ims. UCI is the source of truth: every start rewrites
+# /etc/dongie-ims/ims-mode and the JSON files the daemon reads, then execs the
+# daemon with the matching flags.
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/bin/dongie-ims
+SOCKET=/run/dongie-ims/api.sock
+STATE_DIR=/etc/dongie-ims
+MODE_FILE=$STATE_DIR/ims-mode
+VOICEMAIL_FILE=$STATE_DIR/ims-voicemail.json
+SIP_FILE=$STATE_DIR/ims-sip.json
+
+is_uint() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+clamp_uint() {
+	# clamp_uint <value> <default> <min> <max>
+	local v="$1" def="$2" lo="$3" hi="$4"
+	is_uint "$v" || v="$def"
+	[ "$v" -lt "$lo" ] && v="$lo"
+	[ "$v" -gt "$hi" ] && v="$hi"
+	printf '%s' "$v"
+}
+
+ensure_group() {
+	id -g dongie >/dev/null 2>&1 && return 0
+	if command -v groupadd >/dev/null 2>&1; then
+		groupadd -r dongie 2>/dev/null || true
+	elif command -v addgroup >/dev/null 2>&1; then
+		addgroup -S dongie 2>/dev/null || true
+	fi
+}
+
+write_mode() {
+	case "$1" in
+		vowifi|volte|volte+vowifi|vowifi+volte) printf '%s\n' "$1" ;;
+		*) printf 'vowifi\n' ;;
+	esac > "$MODE_FILE"
+}
+
+write_voicemail() {
+	local mode delay greeting max persist unknown
+	mode="$1" delay="$2" greeting="$3" max="$4" persist="$5" unknown="$6"
+	printf '{"mode":"%s","delay_secs":%s,"greeting":"%s","max_secs":%s,"persist":%s,"unknown_only":%s}\n' \
+		"$mode" "$delay" "$greeting" "$max" "$persist" "$unknown" > "$VOICEMAIL_FILE"
+}
+
+write_sip() {
+	local enabled port
+	enabled="$1" port="$2"
+	printf '{"enabled":%s,"port":%s,"accounts":[]}\n' "$enabled" "$port" > "$SIP_FILE"
+}
+
+prepare_volte_iface() {
+	local iface="$1" mux="$2"
+	[ -n "$iface" ] || iface="wwan$mux"
+	# The daemon does this too, but doing it before start makes the first
+	# session faster on images that park bam-dmux interfaces in netns "null".
+	if ! ip link show "$iface" >/dev/null 2>&1; then
+		ip netns exec null ip link set "$iface" netns 1 2>/dev/null || true
+	fi
+}
+
+start_service() {
+	local enabled mode qmi imei iface mux pdn on_call log_level
+	local vm_mode vm_delay vm_greeting vm_max vm_persist vm_unknown
+	local sip_enabled sip_port sip_json
+	local vm_persist_json vm_unknown_json
+
+	config_load dongie-ims
+	config_get_bool enabled main enabled 0
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get mode main mode 'vowifi'
+	config_get qmi main qmi '/dev/wwan0qmi0'
+	config_get imei main imei ''
+	config_get iface main volte_iface 'wwan1'
+	config_get mux main volte_mux_id '1'
+	config_get pdn main volte_pdn_type 'ipv4v6'
+	config_get on_call main on_call 'ring'
+	config_get log_level main log_level 'info'
+
+	config_get vm_mode voicemail mode 'off'
+	config_get vm_delay voicemail delay_secs '20'
+	config_get vm_greeting voicemail greeting 'beep'
+	config_get vm_max voicemail max_secs '120'
+	config_get_bool vm_persist voicemail persist 0
+	config_get_bool vm_unknown voicemail unknown_only 0
+
+	config_get_bool sip_enabled sip enabled 0
+	config_get sip_port sip port '5060'
+
+	case "$mode" in
+		vowifi|volte|volte+vowifi|vowifi+volte) ;;
+		*) mode=vowifi ;;
+	esac
+	case "$pdn" in
+		ipv4v6|ipv4|ipv6) ;;
+		*) pdn=ipv4v6 ;;
+	esac
+	case "$on_call" in
+		ring|reject) ;;
+		*) on_call=ring ;;
+	esac
+	case "$log_level" in
+		debug|info|warn|error) ;;
+		*) log_level=info ;;
+	esac
+	case "$vm_mode" in
+		off|delay|now) ;;
+		*) vm_mode=off ;;
+	esac
+	case "$vm_greeting" in
+		none|beep|modem|fax|file) ;;
+		*) vm_greeting=beep ;;
+	esac
+	is_uint "$mux" || mux=1
+	vm_delay=$(clamp_uint "$vm_delay" 20 1 120)
+	vm_max=$(clamp_uint "$vm_max" 120 10 300)
+	is_uint "$sip_port" || sip_port=5060
+	[ "$sip_port" -lt 1024 ] && sip_port=5060
+	[ "$sip_port" -gt 65535 ] && sip_port=5060
+	[ "$sip_enabled" -eq 1 ] && sip_json=true || sip_json=false
+	[ "$vm_persist" -eq 1 ] && vm_persist_json=true || vm_persist_json=false
+	[ "$vm_unknown" -eq 1 ] && vm_unknown_json=true || vm_unknown_json=false
+
+	ensure_group
+	mkdir -p "$STATE_DIR" "$(dirname "$SOCKET")" "$STATE_DIR/voicemail"
+	chmod 0755 "$(dirname "$SOCKET")"
+	chmod 0700 "$STATE_DIR"
+
+	write_mode "$mode"
+	write_voicemail "$vm_mode" "$vm_delay" "$vm_greeting" "$vm_max" "$vm_persist_json" "$vm_unknown_json"
+	write_sip "$sip_json" "$sip_port"
+	prepare_volte_iface "$iface" "$mux"
+
+	procd_open_instance
+	procd_set_param command "$PROG" \
+		-socket "$SOCKET" \
+		-group dongie \
+		-qmi "$qmi" \
+		-state-dir "$STATE_DIR" \
+		-mode-file "$MODE_FILE" \
+		-voicemail-file "$VOICEMAIL_FILE" \
+		-greeting "$STATE_DIR/ims-greeting.wav" \
+		-sip-file "$SIP_FILE" \
+		-on-call "$on_call" \
+		-log-level "$log_level" \
+		-volte-pdn-type "$pdn"
+
+	[ -n "$imei" ] && procd_append_param command -imei "$imei"
+
+	procd_set_param env GOMEMLIMIT=40MiB GOGC=50
+	procd_set_param respawn 3600 5 0
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+stop_service() {
+	rm -f "$SOCKET"
+}
+
+reload_service() {
+	restart
+}
+
+service_triggers() {
+	procd_add_reload_trigger "dongie-ims"
+}

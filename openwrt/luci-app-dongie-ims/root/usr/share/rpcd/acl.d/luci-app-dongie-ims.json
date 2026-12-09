@@ -1,0 +1,20 @@
+{
+	"luci-app-dongie-ims": {
+		"description": "Grant access to the dongie-ims phone page and UCI settings",
+		"read": {
+			"uci": ["dongie-ims"],
+			"ubus": {
+				"service": ["list"]
+			}
+		},
+		"write": {
+			"uci": ["dongie-ims"],
+			"file": {
+				"/etc/init.d/dongie-ims": ["exec"]
+			},
+			"ubus": {
+				"service": ["list", "reload"]
+			}
+		}
+	}
+}

@@ -1,0 +1,37 @@
+{
+	"admin/services/dongie-ims": {
+		"title": "Dongie IMS",
+		"order": 60,
+		"action": {
+			"type": "firstchild",
+			"recurse": true
+		},
+		"depends": {
+			"acl": ["luci-app-dongie-ims"]
+		}
+	},
+
+	"admin/services/dongie-ims/phone": {
+		"title": "Phone",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "dongie-ims/phone"
+		},
+		"depends": {
+			"acl": ["luci-app-dongie-ims"]
+		}
+	},
+
+	"admin/services/dongie-ims/settings": {
+		"title": "Settings",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "dongie-ims/settings"
+		},
+		"depends": {
+			"acl": ["luci-app-dongie-ims"]
+		}
+	}
+}
